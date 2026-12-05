@@ -1,5 +1,5 @@
 import { Cartesian3, ClockStep, Color, JulianDate, Math as CesiumMath } from '@cesium/core'
-import { DirectionalLight, DynamicAtmosphereLightingType, ShadowMode, type CesiumWidget } from '@cesium/engine'
+import { DirectionalLight, DynamicAtmosphereLightingType, PostProcessStage, ShadowMode, type CesiumWidget } from '@cesium/engine'
 import { localMeanTime, localSolarTime, marsSun, season, SOL_SECONDS, solarElevation, sunriseSunset, type MarsSun } from './marsSun'
 import { PERF } from './perf'
 
@@ -57,6 +57,43 @@ const AIR = {
 const TAU = [0.05, 0.11, 0.2]
 const MAX_AIRMASS = 14
 
+/**
+ * Mars's blue sunset. Dust grains (~1.5 µm) forward-scatter blue light more
+ * tightly than red, so in the long low-Sun path the sky right around the Sun
+ * turns blue while the rest stays butterscotch (Viking, Pathfinder,
+ * Curiosity, Perseverance all photographed it). Cesium's scattering has no
+ * absorbing dust, so it is drawn on top: a tight blue aureole plus a wide
+ * faint one, centred on the true Sun, strongest from just above the horizon
+ * through twilight. Over terrain only the dust between us and the hills
+ * glows, so the ground gets a trace of it.
+ */
+const BLUE_HALO = `
+uniform sampler2D colorTexture;
+uniform sampler2D depthTexture;
+uniform vec3 toSun;
+uniform float strength;
+in vec2 v_textureCoordinates;
+
+void main() {
+  vec4 color = texture(colorTexture, v_textureCoordinates);
+  vec4 eye = czm_inverseProjection * vec4(v_textureCoordinates * 2.0 - 1.0, 0.0, 1.0);
+  vec3 ray = normalize(eye.xyz / eye.w);
+  vec3 sunEC = normalize((czm_view * vec4(toSun, 0.0)).xyz);
+  float theta = acos(clamp(dot(ray, sunEC), -1.0, 1.0));
+
+  float core = exp(-theta / 0.07);  // ~4°
+  float wide = exp(-theta / 0.26);  // ~15°
+  float sky = czm_readDepth(depthTexture, v_textureCoordinates) >= 1.0 ? 1.0 : 0.15;
+  float glow = strength * sky * (0.7 * core + 0.35 * wide);
+
+  const vec3 blue = vec3(0.40, 0.58, 0.86);
+  float lum = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+  vec3 tint = blue * max(lum * 1.35, 0.18);
+  vec3 rgb = mix(color.rgb, tint, clamp(glow, 0.0, 0.85)) + blue * (0.18 * strength * sky * core);
+  out_FragColor = vec4(rgb, color.a);
+}
+`
+
 
 const smoothstep = (a: number, b: number, x: number) => {
   const t = CesiumMath.clamp((x - a) / (b - a), 0, 1)
@@ -76,6 +113,8 @@ export class MarsDaylight {
   /** whether the sky at the camera is dark enough for stars (and moons at full brightness) */
   starsOut = false
   private readonly colour = new Color()
+  private readonly halo: PostProcessStage
+  private haloStrength = 0
 
   constructor(widget: CesiumWidget) {
     this.widget = widget
@@ -86,6 +125,14 @@ export class MarsDaylight {
     clock.currentTime = JulianDate.now()
     this.sun = this.sunAt(clock.currentTime)
 
+    this.halo = new PostProcessStage({
+      name: 'mars_blue_sunset',
+      fragmentShader: BLUE_HALO,
+      uniforms: { toSun: () => this.toSun, strength: () => this.haloStrength },
+    })
+    this.halo.enabled = false
+    scene.postProcessStages.add(this.halo)
+    this.offs.push(() => void scene.postProcessStages.remove(this.halo))
 
     const shadow = scene.shadowMap
     shadow.maximumDistance = 40_000
@@ -276,7 +323,15 @@ export class MarsDaylight {
     // look it is day everywhere, so only from orbit.
     this.starsOut = this.mode === 'sun' ? local < 0.5 || el < -3 + 10 * (1 - local) : local < 0.5
     if (scene.skyBox) scene.skyBox.show = this.starsOut
-    if (this.mode !== 'sun') return
+    if (this.mode !== 'sun') {
+      this.halo.enabled = false
+      return
+    }
+
+    // Blue halo: from ~15° up, through sunset, into twilight until the dust
+    // overhead falls into shadow (~12° down). Only seen from inside the air.
+    this.haloStrength = local * smoothstep(-12, -3, el) * (1 - smoothstep(5, 16, el))
+    this.halo.enabled = this.haloStrength > 0.01
 
     const sinEl = Math.sin(CesiumMath.toRadians(Math.max(el, 0.5)))
     // Kasten & Young air mass, capped: the beam never fully vanishes.

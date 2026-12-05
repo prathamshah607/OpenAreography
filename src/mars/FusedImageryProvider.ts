@@ -3,7 +3,7 @@ import { Credit, GeographicTilingScheme, Request, Resource, type ImageryProvider
 import { STATS_MARGIN, T, type Placed, type Win } from './fuse'
 import { fuse } from './fusePool'
 import { PERF } from './perf'
-import { CTX, VIKING, type TileSource } from './sources'
+import { CTX, DEM_TILES, VIKING, type TileSource } from './sources'
 
 /**
  * The globe's one colour source: CTX (~5 m, greyscale) fused with Viking
@@ -82,9 +82,15 @@ import { CTX, VIKING, type TileSource } from './sources'
  * thread only fetches. Tiles persist across sessions in a service worker
  * cache (public/tile-cache-sw.js).
  */
-export type ColourMode = 'fused' | 'viking' | 'ctx'
+/**
+ * 'height' is not a colour source: it tints MOLA elevation with a hypsometric
+ * ramp, hillshades it from its own gradient, and where CTX is finer than
+ * 232 m modulates that by CTX's detail ratio (plain SFIM, g = 1) so craters
+ * and dunes still read when zoomed far past MOLA's ~460 m.
+ */
+export type ColourMode = 'fused' | 'viking' | 'ctx' | 'height'
 
-const MODE_ID: Record<ColourMode, number> = { fused: 0, viking: 1, ctx: 2 }
+const MODE_ID: Record<ColourMode, number> = { fused: 0, viking: 1, ctx: 2, height: 3 }
 
 export class FusedImageryProvider implements Partial<ImageryProvider> {
   readonly tilingScheme: GeographicTilingScheme
@@ -104,7 +110,7 @@ export class FusedImageryProvider implements Partial<ImageryProvider> {
     this.mode = mode
     this.tilingScheme = new GeographicTilingScheme({ ellipsoid })
     this.rectangle = this.tilingScheme.rectangle
-    this.credit = new Credit(`${VIKING.credit} · ${CTX.credit}`)
+    this.credit = new Credit(`${mode === 'height' ? DEM_TILES.credit : VIKING.credit} · ${CTX.credit}`)
     // A failed tile (network error, not "no data") is retried a few times.
     // Meanwhile Cesium keeps drawing its parent, never a black square.
     this.errorEvent.addEventListener((e: { retry: boolean; timesRetried: number }) => {
@@ -122,7 +128,7 @@ export class FusedImageryProvider implements Partial<ImageryProvider> {
 
   requestImage(x: number, y: number, level: number, request?: Request): Promise<ImageBitmap> | undefined {
     // CTX adds nothing until its pixels are finer than Viking's.
-    const detail = this.mode === 'fused' && level > CTX.vikingLevel
+    const detail = (this.mode === 'fused' || this.mode === 'height') && level > CTX.vikingLevel
     const needP = detail || this.mode === 'ctx'
 
     // The main fetch carries Cesium's request: undefined = scheduler full, Cesium asks again.
@@ -134,7 +140,11 @@ export class FusedImageryProvider implements Partial<ImageryProvider> {
     // In fused mode both coarse windows lie on the same 232 m grid (Viking level 7 =
     // CTX level 6) and carry the extra margin the contrast statistics need.
     const margin = detail ? 2 + STATS_MARGIN : 2
-    const cWin = windowFor(VIKING, level + Math.log2(T / VIKING.tileSize), x, y, level, margin)
+    // the base layer: Viking colour, or MOLA heights in elevation mode
+    const base = this.mode === 'height' ? DEM_TILES : VIKING
+    // hillshading samples 1.5 DEM texels either side, beyond the B-spline's reach
+    const cMargin = this.mode === 'height' ? Math.max(margin, 4) : margin
+    const cWin = windowFor(base, level + Math.log2(T / base.tileSize), x, y, level, cMargin)
     const c = gather(cWin, needP ? undefined : request)
     if (!c) return undefined
     // unthrottled (no request), so never undefined

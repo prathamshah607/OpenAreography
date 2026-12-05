@@ -1,4 +1,4 @@
-import { CTX, type TileSource } from './sources'
+import { CTX, DEM_TILES, type TileSource } from './sources'
 
 /**
  * The per-tile fusion itself (see FusedImageryProvider for the method). Kept
@@ -7,6 +7,7 @@ import { CTX, type TileSource } from './sources'
  */
 
 export const T = CTX.tileSize // output tile edge, px (512)
+const MARS_RADIUS = 3396190 // m, the Mars 2000 sphere the tiles are on
 
 /** A rectangle of a source's pixel grid that covers one output tile plus a resampling margin. */
 export interface Win {
@@ -130,14 +131,16 @@ precision highp float;
 precision highp int;
 
 uniform sampler2D uP;   // CTX at output resolution, 1:1
-uniform sampler2D uC;   // Viking window
+uniform sampler2D uC;   // Viking window (MOLA heights in mode 3)
 uniform sampler2D uL;   // CTX-at-232 m window
 uniform sampler2D uG;   // contrast gain g on the same grid as uL (R32F)
 uniform vec3 uCMap;     // (ox, oy, f): output px -> window px
 uniform vec3 uLMap;
 uniform bool uHasP;
 uniform bool uHasL;
-uniform int uMode;      // 0 fused, 1 Viking, 2 CTX
+uniform int uMode;      // 0 fused, 1 Viking, 2 CTX, 3 elevation
+uniform vec2 uHeight;   // mode 3: metres at DN 0 and DN 255
+uniform vec3 uGeo;      // mode 3: (north edge lat, lat per output px, metres per output px N-S), radians
 out vec4 outColor;
 
 // Pure black is CTX's (and Viking's) no-data; transparent is "no tile here".
@@ -194,6 +197,39 @@ float gainAt(vec2 q) {
   return mix(mix(g00, g10, a.x), mix(g01, g11, a.x), a.y);
 }
 
+// Hypsometric tint, metres -> colour: the usual MOLA ramp, purple deeps to white Tharsis peaks.
+vec3 hypso(float h) {
+  float hs[9] = float[](-8000.0, -5000.0, -3000.0, -1000.0, 1000.0, 3000.0, 6000.0, 10000.0, 18000.0);
+  vec3 cs[9] = vec3[](
+    vec3(0.20, 0.06, 0.38), vec3(0.12, 0.26, 0.68), vec3(0.14, 0.58, 0.80),
+    vec3(0.24, 0.70, 0.38), vec3(0.86, 0.84, 0.36), vec3(0.91, 0.55, 0.20),
+    vec3(0.76, 0.26, 0.15), vec3(0.56, 0.36, 0.26), vec3(0.97, 0.97, 0.97));
+  if (h <= hs[0]) return cs[0];
+  for (int i = 1; i < 9; i++)
+    if (h < hs[i]) return mix(cs[i - 1], cs[i], (h - hs[i - 1]) / (hs[i] - hs[i - 1]));
+  return cs[8];
+}
+
+float heightAt(vec2 q) {
+  return mix(uHeight.x, uHeight.y, resample(uC, uCMap, q).r);
+}
+
+// Hillshade from the smoothed DEM: light from the north-west, 45° up, flat ground = 1.
+float hillshade(vec2 q) {
+  // 1.5 DEM texels: the tiles are 8-bit (~115 m a step), and a shorter baseline shades the steps as terraces
+  float d = max(1.0, 1.5 / uCMap.z);
+  float lat = uGeo.x - q.y * uGeo.y;
+  float my = uGeo.z;
+  float mx = my * max(cos(lat), 0.05);
+  float dzE = (heightAt(q + vec2(d, 0.0)) - heightAt(q - vec2(d, 0.0))) / (2.0 * d * mx);
+  float dzN = (heightAt(q - vec2(0.0, d)) - heightAt(q + vec2(0.0, d))) / (2.0 * d * my);
+  // Mars is mostly gentle: exaggerate more as pixels grow, so the globe view still shows relief.
+  float z = clamp(my / 400.0, 2.0, 20.0);
+  vec3 n = normalize(vec3(-z * dzE, -z * dzN, 1.0));
+  vec3 L = normalize(vec3(-1.0, 1.0, 1.4142));
+  return dot(n, L) / L.z;
+}
+
 void main() {
   // Bottom-up on purpose. Cesium creates imagery textures with flipY, which
   // browsers ignore for ImageBitmaps, so it expects bitmaps decoded upside
@@ -211,6 +247,16 @@ void main() {
     col = vec3(pOk * P); // no Viking here (shouldn't happen): grey or nothing
   } else if (uMode == 1) {
     col = C.rgb;
+  } else if (uMode == 3) {
+    vec3 tint = hypso(mix(uHeight.x, uHeight.y, C.r));
+    float k = clamp(mix(1.0, hillshade(q), 0.75), 0.2, 1.6);
+    if (uHasL && pOk > 0.0) {
+      // CTX texture finer than MOLA, as a plain ratio (no Viking here to measure a gain against)
+      vec4 L = resample(uL, uLMap, q);
+      float trust = smoothstep(0.5, 0.9, L.a) * smoothstep(2.0 / 255.0, 6.0 / 255.0, L.r);
+      k *= mix(1.0, clamp(P / max(L.r, 1.0 / 255.0), 0.5, 2.0), trust);
+    }
+    col = tint * k;
   } else if (uMode == 2) {
     col = pOk > 0.0 ? vec3(P) : vec3(dot(C.rgb, vec3(0.2126, 0.7152, 0.0722)));
   } else {
@@ -283,7 +329,7 @@ export function setup(): GL {
   }
   const tex = { P: texture(0), C: texture(1), L: texture(2), G: texture(3) }
   const u: GL['u'] = {}
-  for (const n of ['uP', 'uC', 'uL', 'uG', 'uCMap', 'uLMap', 'uHasP', 'uHasL', 'uMode'])
+  for (const n of ['uP', 'uC', 'uL', 'uG', 'uCMap', 'uLMap', 'uHasP', 'uHasL', 'uMode', 'uHeight', 'uGeo'])
     u[n] = gl.getUniformLocation(prog, n)
   gl.uniform1i(u.uP, 0)
   gl.uniform1i(u.uC, 1)
@@ -381,7 +427,17 @@ export function render(
     upload(g, 2, tex.L, lPx)
     gl.activeTexture(gl.TEXTURE3)
     gl.bindTexture(gl.TEXTURE_2D, tex.G)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, lPx.width, lPx.height, 0, gl.RED, gl.FLOAT, contrastGain(cPx, lPx))
+    // the gain compares Viking with CTX; elevation mode has no Viking and doesn't use it
+    if (mode !== 3)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, lPx.width, lPx.height, 0, gl.RED, gl.FLOAT, contrastGain(cPx, lPx))
+  }
+  if (mode === 3) {
+    const { min, max } = DEM_TILES.encoding
+    gl.uniform2f(u.uHeight, min, max)
+    // source rows count from the north pole; one row spans π / (2^level · tileSize) of latitude
+    const dLatSrc = Math.PI / (2 ** cWin.level * cWin.src.tileSize)
+    const dLat = dLatSrc * cWin.f
+    gl.uniform3f(u.uGeo, Math.PI / 2 - (cWin.y0 + cWin.oy) * dLatSrc, dLat, dLat * MARS_RADIUS)
   }
 
   gl.uniform3f(u.uCMap, cWin.ox, cWin.oy, cWin.f)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CATEGORIES, imageUrl, type MarsPlace } from '../places/data'
+import { ControlsHint } from './ControlsHint'
 import { useStored } from './hooks'
 import { IconChevron, IconPause, IconPlay, IconRover } from './Icons'
 
@@ -173,6 +174,7 @@ export function Discover({
           ))}
         </div>
       )}
+      {!driving && <ControlsHint />}
     </div>
   )
 }

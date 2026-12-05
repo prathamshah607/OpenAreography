@@ -660,14 +660,13 @@ aside.sidebar {
 .search-pill {
   position: fixed;
   top: var(--gap);
-  left: 50%;
-  transform: translateX(-50%);
+  left: calc(var(--side-right, var(--side-w)) + var(--gap));
+  right: calc(var(--nav-w, 0px) + var(--gap) * 2);
   display: flex;
   align-items: center;
   gap: 10px;
   height: 42px;
   padding: 0 8px 0 16px;
-  min-width: 360px;
   border-radius: 99px;
   border: 1px solid var(--line-strong);
   background: var(--bg);
@@ -678,6 +677,8 @@ aside.sidebar {
   font-weight: 500;
   z-index: 4;
   transition:
+    left 0.35s var(--ease),
+    right 0.35s var(--ease),
     border-color 0.2s,
     box-shadow 0.2s,
     color 0.2s;
@@ -688,11 +689,9 @@ aside.sidebar {
 }
 /* with a place open, centre in the space between the sidebar and the card */
 body.card-open .search-pill {
-  left: calc((var(--side-w) + 100vw - var(--card-w)) / 2);
-  min-width: min(360px, calc(100vw - var(--side-w) - var(--card-w) - var(--gap) * 6));
-  transition: left 0.35s var(--ease);
+  right: calc(var(--card-w) + var(--nav-w, 0px) + var(--gap) * 3);
 }
-body.card-open .search-pill span {
+.search-pill span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -2252,7 +2251,7 @@ span.thumb img {
 .discover {
   position: fixed;
   left: calc(var(--side-w) + var(--gap) * 2);
-  right: 96px;
+  right: var(--gap);
   bottom: calc(var(--gap) + var(--status-h));
   z-index: 3;
   pointer-events: none;
@@ -2263,7 +2262,7 @@ span.thumb img {
   left: var(--gap);
 }
 body.card-open .discover.shifted {
-  right: calc(var(--card-w) + var(--gap) * 2 + 84px);
+  right: calc(var(--card-w) + var(--gap) * 2);
 }
 .discover > * {
   pointer-events: auto;
@@ -2429,25 +2428,99 @@ body.card-open .discover.shifted {
   }
 }
 
+/* ───────── controls hint (below the Discover strip) ───────── */
+
+.controls-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  height: 26px;
+  margin-top: 8px;
+  padding: 0 4px 0 12px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.controls-hint .items {
+  display: flex;
+  gap: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.controls-hint .items > span {
+  flex: none;
+}
+.controls-hint b {
+  color: var(--text);
+  font-weight: 700;
+}
+.controls-hint kbd {
+  font-size: 10.5px;
+}
+.controls-hint button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+}
+.controls-hint button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.controls-hint.min {
+  padding: 0 10px;
+  cursor: pointer;
+  gap: 6px;
+}
+.controls-hint.min:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+
 /* ───────── nav cluster ───────── */
 
 div.nav {
   position: fixed;
   right: var(--gap);
-  bottom: calc(var(--gap) + var(--status-h));
+  top: var(--gap);
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  align-items: center;
   gap: 8px;
   z-index: 4;
   transition: right 0.35s var(--ease);
 }
-body.card-open div.nav.shifted {
+/* with a place open, sit just left of the card */
+body.card-open div.nav {
   right: calc(var(--card-w) + var(--gap) * 2);
 }
+/* the camera panel drops below the row */
+div.nav > .cam-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  max-height: calc(100vh - var(--gap) * 3 - var(--status-h) - 44px);
+  overflow-y: auto;
+}
 .compass {
-  width: 56px;
-  height: 56px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--line-strong);
@@ -2455,6 +2528,11 @@ body.card-open div.nav.shifted {
   backdrop-filter: var(--blur);
   -webkit-backdrop-filter: var(--blur);
   box-shadow: var(--shadow);
+  touch-action: none;
+  cursor: grab;
+}
+.compass:active {
+  cursor: grabbing;
 }
 .compass svg {
   width: 100%;
@@ -2484,7 +2562,7 @@ body.card-open div.nav.shifted {
 }
 div.zoom {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--bg);
@@ -2492,7 +2570,6 @@ div.zoom {
   -webkit-backdrop-filter: var(--blur);
   box-shadow: var(--shadow);
   overflow: hidden;
-  margin-right: 11px;
 }
 .zoom button {
   width: 34px;
@@ -2506,7 +2583,7 @@ div.zoom {
   transition: all 0.12s;
 }
 .zoom button + button {
-  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 .zoom button:hover:not(:disabled) {
   background: var(--hover);
@@ -2520,6 +2597,8 @@ div.scale {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  min-width: 112px;
+  margin-right: 4px;
   gap: 3px;
   font-size: 11px;
   font-weight: 700;
@@ -2722,6 +2801,14 @@ div.status {
 div.status .dim {
   font-weight: 500;
 }
+div.status a {
+  color: inherit;
+  text-decoration: none;
+}
+div.status a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
 
 .err {
   position: fixed;
@@ -2902,9 +2989,11 @@ div.status .dim {
   }
 }
 @media (max-width: 860px) {
-  .search-pill {
-    min-width: 0;
+  .search-pill,
+  body.card-open .search-pill {
     top: auto;
+    left: var(--gap);
+    right: auto;
     bottom: calc(var(--status-h) + 12px);
   }
   .search-pill span {
@@ -2923,7 +3012,21 @@ div.status .dim {
     height: 66vh;
   }
   .discover,
-  body.card-open div.nav.shifted {
+  body.card-open div.nav {
+    display: none;
+  }
+  /* the sidebar spans the top on small screens: the cluster goes bottom-right */
+  div.nav,
+  body.card-open div.nav {
+    right: var(--gap);
+    top: auto;
+    bottom: calc(var(--status-h) + 12px);
+  }
+  div.nav > .cam-panel {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+  div.nav div.scale {
     display: none;
   }
   .drive-hud {

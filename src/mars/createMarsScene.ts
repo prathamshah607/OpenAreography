@@ -99,6 +99,8 @@ export interface MarsScene {
   pick(x: number, y: number): SurfacePoint | undefined
   zoom(direction: 1 | -1): void
   northUp(): void
+  /** Orbit around the ground at the view centre, radians; tilt > 0 toward the horizon. */
+  orbitCentre(yaw: number, tilt: number): void
   /** Put the camera exactly here, no animation. */
   setCamera(t: CameraTarget): void
   getControls(): ControlSettings
@@ -212,6 +214,13 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     // Cesium's own scattering model, re-tuned for Mars below.
     skyAtmosphere: new SkyAtmosphere(ellipsoid),
     scene3DOnly: true,
+    // Cesium draws an invisible depth-only ellipsoid at height 0 to fill the
+    // depth buffer behind the globe. Mars terrain goes far below the datum
+    // (Hellas −8.2 km, Valles Marineris −5 km, ×10 at full relief), so the
+    // plane sat above canyon floors: zoom picks it as the "surface" and stalls
+    // at datum height, and anything placed by depth lands on it. Sink it below
+    // the deepest exaggerated terrain.
+    depthPlaneEllipsoidOffset: -9_000 * 10,
     requestRenderMode: true,
     msaaSamples: PERF.msaa,
   })
@@ -402,6 +411,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
       })
     },
     northUp: () => controls.northUp(),
+    orbitCentre: (yaw, tilt) => controls.orbitCentre(yaw, tilt),
     setCamera(t) {
       moonOrbit.stop()
       camera.cancelFlight()

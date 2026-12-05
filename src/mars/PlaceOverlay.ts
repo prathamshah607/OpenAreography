@@ -149,6 +149,26 @@ export class PlaceOverlay {
     return { carto, surface, normal, h: 0, t: 0 }
   }
 
+  /**
+   * Horizon test for a point at height h. The plain ellipsoid occluder breaks
+   * below the datum: Valles Marineris and Hellas floors are kilometres under it,
+   * and a camera inside the ellipsoid hides everything below eye level. So test
+   * against the ellipsoid shrunk to the lower of the point and the camera.
+   */
+  private aboveHorizon(point: Cartesian3, h: number): boolean {
+    const camH = this.widget.camera.positionCartographic.height
+    const shrink = Math.min(h, camH, 0) - 100
+    if (shrink >= -100) return this.occluder.isPointVisible(point)
+    const r = this.ellipsoid.radii
+    const cam = this.widget.camera.positionWC
+    const cx = cam.x / (r.x + shrink), cy = cam.y / (r.y + shrink), cz = cam.z / (r.z + shrink)
+    const vx = point.x / (r.x + shrink) - cx, vy = point.y / (r.y + shrink) - cy, vz = point.z / (r.z + shrink) - cz
+    const vh2 = cx * cx + cy * cy + cz * cz - 1
+    const vtDotVc = -(vx * cx + vy * cy + vz * cz)
+    const occluded = vh2 < 0 ? vtDotVc > 0 : vtDotVc > vh2 && (vtDotVc * vtDotVc) / (vx * vx + vy * vy + vz * vz) > vh2
+    return !occluded
+  }
+
   /** World position of an anchor on the (exaggerated) terrain; refreshes the height now and then. */
   private position(a: Anchor, now: number, result: Cartesian3): { pos: Cartesian3; changed: boolean } {
     let changed = false
@@ -190,11 +210,12 @@ export class PlaceOverlay {
       Cartesian3.add(a.surface, this.scratch, this.scratch)
       Cartesian3.subtract(this.scratch, camPos, this.toPoint)
       if (Cartesian3.dot(this.toPoint, dir) <= 0) continue
-      if (!this.occluder.isPointVisible(this.scratch)) continue
+      if (!this.aboveHorizon(this.scratch, a.h)) continue
       const dist = Cartesian3.magnitude(this.toPoint)
       const px = ((extentKm(p) * 1000) / dist) * focal
       const reach = REACH[p.cat] ?? 1
-      if (!sel && (px * reach < this.threshold || px > w * 6)) continue
+      // no upper bound: a place stays labelled however far you zoom into it
+      if (!sel && px * reach < this.threshold) continue
       const { pos, changed } = this.position(a, now, this.scratch)
       heightsChanged ||= changed
       const s = SceneTransforms.worldToWindowCoordinates(scene, pos, this.scratch2)
@@ -287,7 +308,7 @@ export class PlaceOverlay {
       anchors.forEach((a, k) => {
         const { pos } = this.position(a, now, this.scratch)
         Cartesian3.subtract(pos, camera.positionWC, this.toPoint)
-        if (Cartesian3.dot(this.toPoint, camera.directionWC) <= 0 || !this.occluder.isPointVisible(pos)) return flush()
+        if (Cartesian3.dot(this.toPoint, camera.directionWC) <= 0 || !this.aboveHorizon(pos, a.h)) return flush()
         const s = SceneTransforms.worldToWindowCoordinates(scene, pos, this.scratch2)
         if (!s) return flush()
         pts.push(`${s.x.toFixed(1)},${s.y.toFixed(1)}`)

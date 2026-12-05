@@ -205,7 +205,7 @@ export default function App() {
       />
       {driving && scene && <DriveHud scene={scene} onExit={() => setDrive(false)} />}
       {orbiting && scene && <MoonOrbitHud scene={scene} moon={orbiting} />}
-      <NavCluster scene={scene} shifted={!!selected} />
+      <NavCluster scene={scene} />
       <StatusBar scene={scene} gaz={gaz} />
       {paletteOpen && index && (
         <SearchPalette index={index} scene={scene} onPick={(p) => go(p)} onClose={() => setPaletteOpen(false)} />

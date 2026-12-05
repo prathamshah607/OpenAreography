@@ -58,6 +58,15 @@ export const DEM: DemSource = {
   credit: 'Elevation: MGS MOLA, NASA/JPL Solar System Treks',
 }
 
+/** The same MOLA heights as image tiles (256 px, 8-bit grey + alpha), for the elevation colour mode. */
+export const DEM_TILES: TileSource & { encoding: DemEncoding } = {
+  url: DEM.url,
+  tileSize: 256,
+  maximumLevel: DEM.maximumLevel,
+  encoding: DEM.encoding,
+  credit: DEM.credit,
+}
+
 export interface DemSource {
   url: string
   /** deepest level the server has; Cesium upsamples past it */

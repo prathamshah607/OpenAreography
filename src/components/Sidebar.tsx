@@ -147,6 +147,7 @@ export function Sidebar({
               <option value="fused">Fused</option>
               <option value="viking">Viking only</option>
               <option value="ctx">CTX only</option>
+              <option value="height">Elevation (MOLA)</option>
             </select>
           </label>
         </Section>

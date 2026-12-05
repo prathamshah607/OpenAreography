@@ -1,4 +1,4 @@
-import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, HeadingPitchRange, Math as CesiumMath } from '@cesium/core'
+import { BoundingSphere, Cartesian2, Cartesian3, Cartographic, FixedFrameTransforms, HeadingPitchRange, Math as CesiumMath, Matrix4 } from '@cesium/core'
 import {
   CameraEventType,
   KeyboardEventModifier,
@@ -101,6 +101,12 @@ export class CameraControls {
     ]
     ctl.lookEventTypes = [{ eventType: CameraEventType.LEFT_DRAG, modifier: KeyboardEventModifier.SHIFT }]
     ctl.minimumZoomDistance = CLEARANCE
+    // During wheel inertia Cesium only re-picks the terrain once it was last
+    // within ~2 km; otherwise it takes height above the ellipsoid as the
+    // distance to the ground. Below the datum (Valles Marineris, Hellas) that
+    // is ≤ 0, and zoom reverses and bounces you up. Pick whenever it would
+    // without inertia.
+    ctl.minimumPickingTerrainDistanceWithInertia = ctl.minimumPickingTerrainHeight
     ctl.maximumZoomDistance = 40_000_000
     // let the terrain come right up to the lens
     widget.camera.frustum.near = 0.01
@@ -209,6 +215,46 @@ export class CameraControls {
       orientation: { heading: 0, pitch: camera.pitch, roll: 0 },
       duration: 0.8,
     })
+  }
+
+  /**
+   * Orbit around the ground at the centre of the view: yaw turns about the
+   * local vertical there, tilt > 0 lowers the camera toward the horizon (never
+   * below 1° above it). Radians. Sky at the centre: turn in place instead.
+   * Used by the compass drag, which works on any device (no right button needed).
+   */
+  orbitCentre(yaw: number, tilt: number) {
+    if (this.suspended) return
+    const { scene, camera } = this.widget
+    camera.cancelFlight()
+    const c = this.widget.canvas
+    const ray = camera.getPickRay(new Cartesian2(c.clientWidth / 2, c.clientHeight / 2))
+    const pivot = ray && scene.globe.pick(ray, scene)
+    if (!pivot) {
+      this.rotate(-yaw, -tilt, 0)
+      scene.requestRender()
+      return
+    }
+    const save = { destination: Cartesian3.clone(camera.positionWC), direction: Cartesian3.clone(camera.directionWC), up: Cartesian3.clone(camera.upWC) }
+    const axis = camera.constrainedAxis
+    camera.lookAtTransform(FixedFrameTransforms.eastNorthUpToFixedFrame(pivot, scene.ellipsoid))
+    camera.constrainedAxis = Cartesian3.UNIT_Z
+    const p = camera.position
+    const elev = Math.asin(CesiumMath.clamp(p.z / Math.max(Cartesian3.magnitude(p), 1e-9), -1, 1))
+    const down = CesiumMath.clamp(tilt, Math.min(0, elev - CesiumMath.PI_OVER_TWO + 1e-3), Math.max(0, elev - CesiumMath.toRadians(1)))
+    if (yaw) camera.rotateRight(yaw)
+    // Cesium's rotateUp moves the camera down toward the horizon (the view swings up)
+    if (down) camera.rotateUp(down)
+    camera.lookAtTransform(Matrix4.IDENTITY)
+    camera.constrainedAxis = axis
+    const after = camera.positionCartographic
+    const g = scene.globe.getHeight(after)
+    if (g !== undefined && after.height < g + CLEARANCE) {
+      camera.setView({ destination: save.destination, orientation: { direction: save.direction, up: save.up } })
+    } else if (this.settings.mode === 'terrain') {
+      camera.setView({ orientation: { heading: camera.heading, pitch: camera.pitch, roll: 0 } })
+    }
+    scene.requestRender()
   }
 
   // ───────── double-click: fly in toward a point ─────────

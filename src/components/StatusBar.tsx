@@ -45,6 +45,12 @@ export function StatusBar({ scene, gaz }: { scene: MarsScene | null; gaz: Gazett
           places: Wikidata · {gaz.generated}
         </span>
       )}
+      <span className="dim">
+        imagery &amp; elevation:{' '}
+        <a href="https://trek.nasa.gov/mars/" target="_blank" rel="noreferrer">
+          NASA Mars Trek
+        </a>
+      </span>
     </div>
   )
 }
