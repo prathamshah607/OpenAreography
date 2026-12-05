@@ -204,7 +204,11 @@ function applyMarsAtmosphere(scene: CesiumWidget['scene']) {
 }
 
 export function createMarsScene(container: HTMLElement, initialView: Place, colourMode: ColourMode = 'fused'): MarsScene {
-  const widget = new CesiumWidget(container, {
+  // depthPlaneEllipsoidOffset is passed through by CesiumWidget at runtime
+  // (to Scene) but is missing from its published typings.
+  const widgetOptions: NonNullable<ConstructorParameters<typeof CesiumWidget>[1]> & {
+    depthPlaneEllipsoidOffset?: number
+  } = {
     ellipsoid,
     baseLayer: false,
     terrainProvider: new DemTerrainProvider(DEM, ellipsoid) as unknown as TerrainProvider,
@@ -223,7 +227,8 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     depthPlaneEllipsoidOffset: -9_000 * 10,
     requestRenderMode: true,
     msaaSamples: PERF.msaa,
-  })
+  }
+  const widget = new CesiumWidget(container, widgetOptions)
   const { scene, camera } = widget
   scene.sun = new Sun()
   // Mars dust forward-scatters strongly: a wide aureole round the disc.
