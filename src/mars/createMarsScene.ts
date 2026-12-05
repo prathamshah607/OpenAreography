@@ -15,6 +15,7 @@ import {
   CesiumWidget,
   DynamicAtmosphereLightingType,
   ImageryLayer,
+  RequestScheduler,
   sampleTerrain,
   SkyAtmosphere,
   SkyBox,
@@ -25,6 +26,7 @@ import {
 import { extentKm, type MarsPlace } from '../places/data'
 import { CameraControls, CLEARANCE, type ControlSettings } from './CameraControls'
 import { DemTerrainProvider } from './DemTerrainProvider'
+import { FrameGovernor } from './FrameGovernor'
 import { PlaceOverlay, type OverlayHandlers } from './PlaceOverlay'
 import type { Place } from './places'
 import { FusedImageryProvider, type ColourMode } from './FusedImageryProvider'
@@ -33,7 +35,9 @@ import { MarsDaylight, type DaylightState, type LightingMode } from './MarsDayli
 import { installMarsFrames } from './marsFrames'
 import { MarsMoons } from './MarsMoons'
 import { MoonOrbit, type MoonName } from './MoonOrbit'
+import { PERF } from './perf'
 import { RoverDrive } from './RoverDrive'
+import { TerrainGuard } from './TerrainGuard'
 
 export type { DaylightState, LightingMode, MoonName }
 export type { DriveState, DriveView } from './RoverDrive'
@@ -44,6 +48,11 @@ Ellipsoid.default = Ellipsoid.MARS
 const ellipsoid = Ellipsoid.MARS
 // Likewise for time: stars and Sun turn with Mars, not Earth (see marsFrames).
 installMarsFrames()
+// Fewer tiles in flight on weak devices: each one is decoded and uploaded on arrival.
+RequestScheduler.maximumRequests = PERF.requests
+RequestScheduler.maximumRequestsPerServer = PERF.requestsPerServer
+/** Camera readouts (HUD, sidebar) refresh at most this often, ms: they re-render React and pick the globe. */
+const CAMERA_EMIT_MS = PERF.tier === 'low' ? 100 : 66
 
 export interface CameraState {
   lat: number
@@ -157,7 +166,7 @@ function applyMarsAtmosphere(scene: CesiumWidget['scene']) {
     sky.atmosphereMieAnisotropy = MARS_AIR.mieAnisotropy
     sky.atmosphereLightIntensity = MARS_AIR.lightIntensity
     sky.saturationShift = MARS_AIR.saturationShift
-    sky.perFragmentAtmosphere = true
+    sky.perFragmentAtmosphere = PERF.perFragmentAtmosphere
   }
 
   const globe = scene.globe
@@ -204,6 +213,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     skyAtmosphere: new SkyAtmosphere(ellipsoid),
     scene3DOnly: true,
     requestRenderMode: true,
+    msaaSamples: PERF.msaa,
   })
   const { scene, camera } = widget
   scene.sun = new Sun()
@@ -216,13 +226,19 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
   applyMarsAtmosphere(scene)
   // Streaming refinement: Cesium walks the quadtree each frame, requests the
   // tiles the view needs, and draws the nearest loaded ancestor (stretched)
-  // until they arrive. Keep more tiles around so panning back is instant, and
-  // load parents and siblings first so there is always something coarse to show.
-  globe.tileCacheSize = 500
+  // until they arrive. Keep tiles around so panning back is instant, and
+  // load parents (and, where the device can afford it, siblings) first so
+  // there is always something coarse to show. Sized by the device (perf.ts).
+  globe.tileCacheSize = PERF.tileCache
   globe.preloadAncestors = true
-  globe.preloadSiblings = true
-  globe.loadingDescendantLimit = 30
+  globe.preloadSiblings = PERF.preloadSiblings
+  globe.loadingDescendantLimit = PERF.descendantLimit
+  globe.maximumScreenSpaceError = PERF.screenSpaceError
+  // keeps the camera smooth while all of that streams in
+  const governor = new FrameGovernor(widget)
   const controls = new CameraControls(widget)
+  // the camera never goes below the (exaggerated) terrain, whatever moves it
+  const guard = new TerrainGuard(widget, CLEARANCE)
   const daylight = new MarsDaylight(widget)
   // after daylight, so its preUpdate has aimed the Sun before the moons read it
   const moons = new MarsMoons(widget, () => ({ toSun: daylight.toSun, dark: daylight.starsOut }))
@@ -287,6 +303,41 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     } catch {
       return undefined
     }
+  }
+
+  // One camera feed for every subscriber: readCamera picks the globe, so it
+  // runs once per emission, not once per subscriber, and at most every
+  // CAMERA_EMIT_MS (with a trailing update so the last position always lands).
+  // Rendered frames drive it (requestRenderMode: only when something changed);
+  // tile loads change the ground height without moving, so a slow timer too.
+  const cameraSubs = new Set<(s: CameraState) => void>()
+  let lastEmit = 0
+  let trailing: ReturnType<typeof setTimeout> | undefined
+  let feedOff: (() => void) | undefined
+  const emitCamera = () => {
+    trailing = undefined
+    lastEmit = performance.now()
+    const s = readCamera()
+    for (const cb of cameraSubs) cb(s)
+  }
+  const onFrame = () => {
+    const wait = CAMERA_EMIT_MS - (performance.now() - lastEmit)
+    if (wait <= 0) emitCamera()
+    else trailing ??= setTimeout(emitCamera, wait)
+  }
+  const startCameraFeed = () => {
+    const off = scene.postRender.addEventListener(onFrame)
+    const t = setInterval(emitCamera, 500)
+    feedOff = () => {
+      off()
+      clearInterval(t)
+      clearTimeout(trailing)
+      trailing = undefined
+    }
+  }
+  const stopCameraFeed = () => {
+    feedOff?.()
+    feedOff = undefined
   }
 
   const overlays: PlaceOverlay[] = []
@@ -376,7 +427,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     onControls: (cb) => controls.onSettings(cb),
     setColourMode,
     setExaggeration(x) {
-      scene.verticalExaggeration = x
+      guard.setExaggeration(x)
       for (const o of overlays) o.invalidateHeights()
       scene.requestRender()
     },
@@ -406,15 +457,12 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     timeNow: () => daylight.now(),
     onDaylight: (cb) => daylight.onChange(cb),
     onCamera(cb) {
-      // Every rendered frame (requestRenderMode: only when something changed),
-      // so sub-millimetre moves show up too; tile loads change the ground
-      // height without moving, so also refresh on a slow timer.
       cb(readCamera())
-      const off = scene.postRender.addEventListener(() => cb(readCamera()))
-      const t = setInterval(() => cb(readCamera()), 500)
+      cameraSubs.add(cb)
+      if (cameraSubs.size === 1) startCameraFeed()
       return () => {
-        off()
-        clearInterval(t)
+        cameraSubs.delete(cb)
+        if (cameraSubs.size === 0) stopCameraFeed()
       }
     },
     drive,
@@ -425,6 +473,9 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
       moons.destroy()
       daylight.destroy()
       controls.destroy()
+      guard.destroy()
+      governor.destroy()
+      stopCameraFeed()
       if (!widget.isDestroyed()) widget.destroy()
     },
   }

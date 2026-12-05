@@ -1,20 +1,22 @@
+import { demMesh } from './demMesh'
 import { render, setup, type Placed } from './fuse'
 import type { FuseReply, WireJob, WireTile } from './fusePool'
 
-// One fusion worker: its own WebGL2 context, one tile at a time. It reports
-// first whether WebGL2 works off the main thread here; if not, the pool
-// falls back to fusing on the main thread.
+// One pool worker, one job at a time: fusing imagery tiles in its own WebGL2
+// context, and decoding and meshing DEM tiles. It reports first whether
+// WebGL2 works off the main thread here; if not, it still takes DEM jobs and
+// the pool fuses on the main thread instead.
 //
 // It keeps the coarse tiles it has been sent. The pool mirrors this cache
 // and decides every insertion and eviction, so this side only follows.
 
-let ok = true
+let gl = true
 try {
   setup()
 } catch {
-  ok = false
+  gl = false
 }
-postMessage({ ready: ok } satisfies FuseReply)
+postMessage({ ready: true, gl } satisfies FuseReply)
 
 const held = new Map<string, ImageBitmap>()
 
@@ -31,8 +33,17 @@ function resolve(tiles: WireTile[]): Placed {
   })
 }
 
-onmessage = (e: MessageEvent<WireJob>) => {
+onmessage = async (e: MessageEvent<WireJob>) => {
   const job = e.data
+  if (job.kind === 'dem') {
+    try {
+      const mesh = await demMesh(job)
+      postMessage({ id: job.id, mesh } satisfies FuseReply, { transfer: [mesh.verts.buffer, mesh.normals.buffer] })
+    } catch (err) {
+      postMessage({ id: job.id, error: String(err) } satisfies FuseReply)
+    }
+    return
+  }
   for (const key of job.evict) {
     held.get(key)?.close()
     held.delete(key)

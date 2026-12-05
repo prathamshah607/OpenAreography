@@ -1,6 +1,7 @@
 import { Cartesian3, ClockStep, Color, JulianDate, Math as CesiumMath } from '@cesium/core'
 import { DirectionalLight, DynamicAtmosphereLightingType, ShadowMode, type CesiumWidget } from '@cesium/engine'
 import { localMeanTime, localSolarTime, marsSun, season, SOL_SECONDS, solarElevation, sunriseSunset, type MarsSun } from './marsSun'
+import { PERF } from './perf'
 
 /**
  * sun: the real Sun for the clock's date, from the Mars24 algorithm, with day
@@ -88,13 +89,22 @@ export class MarsDaylight {
 
     const shadow = scene.shadowMap
     shadow.maximumDistance = 40_000
-    shadow.size = 2048
-    shadow.softShadows = true
+    shadow.size = PERF.shadowMapSize
+    shadow.softShadows = PERF.softShadows
     shadow.darkness = 0.35
 
     this.offs.push(scene.preUpdate.addEventListener((_s, time) => this.update(time)))
     // Display state: after every render, and once a second for a slow clock.
-    this.offs.push(scene.postRender.addEventListener(() => this.emit()))
+    // per frame only as often as a clock readout needs; setters below emit at once
+    let last = 0
+    this.offs.push(
+      scene.postRender.addEventListener(() => {
+        const now = performance.now()
+        if (now - last < 100) return
+        last = now
+        this.emit()
+      }),
+    )
     const t = setInterval(() => this.emit(), 1000)
     this.offs.push(() => clearInterval(t))
   }

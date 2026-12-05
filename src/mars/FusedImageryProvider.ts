@@ -2,6 +2,7 @@ import { Ellipsoid, Event } from '@cesium/core'
 import { Credit, GeographicTilingScheme, Request, Resource, type ImageryProvider } from '@cesium/engine'
 import { STATS_MARGIN, T, type Placed, type Win } from './fuse'
 import { fuse } from './fusePool'
+import { PERF } from './perf'
 import { CTX, VIKING, type TileSource } from './sources'
 
 /**
@@ -188,7 +189,7 @@ const tileUrl = (s: TileSource, z: number, x: number, y: number) =>
 
 /** Coarse tiles are shared by many output tiles. Evicted bitmaps are left to GC: one may still be in flight. */
 const cache = new Map<string, Promise<ImageBitmap | null>>()
-const CACHE_MAX = 300
+const CACHE_MAX = PERF.coarseCache
 
 /**
  * undefined: Cesium's scheduler is full. null: the server has no such tile

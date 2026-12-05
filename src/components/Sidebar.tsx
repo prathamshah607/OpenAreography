@@ -30,7 +30,7 @@ export function Sidebar({
 }) {
   const cam = useCamera(scene)
   const [collapsed, setCollapsed] = useStored('mx.sidebar.collapsed', false)
-  const [exag, setExag] = useStored('mx.exag', 3)
+  const [exag, setExag] = useStored('mx.exag', 1)
   const [colour, setColour] = useStored<ColourMode>('mx.colour', 'fused')
   const [lighting, setLighting] = useStored<LightingMode>('mx.lighting', 'sun')
   const [shadows, setShadows] = useStored('mx.shadows', false)
