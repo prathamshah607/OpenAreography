@@ -32,9 +32,10 @@ import { DEM } from './sources'
 import { MarsDaylight, type DaylightState, type LightingMode } from './MarsDaylight'
 import { installMarsFrames } from './marsFrames'
 import { MarsMoons } from './MarsMoons'
+import { MoonOrbit, type MoonName } from './MoonOrbit'
 import { RoverDrive } from './RoverDrive'
 
-export type { DaylightState, LightingMode }
+export type { DaylightState, LightingMode, MoonName }
 export type { DriveState, DriveView } from './RoverDrive'
 
 // Same trick Cesium's own Mars demo uses: anything that defaults to
@@ -105,11 +106,14 @@ export interface MarsScene {
   setShadows(on: boolean): void
   /** Phobos and Deimos */
   setMoons(on: boolean): void
+  /** Circle a moon with the camera (drag turns, wheel zooms); null hands the camera back. */
+  orbitMoon(name: MoonName | null): void
+  onMoonOrbit(cb: (moon: MoonName | null) => void): () => void
   setTimePlaying(playing: boolean): void
   /** simulation seconds per real second */
   setTimeRate(rate: number): void
-  /** local true solar time at the camera, hours */
-  setLocalTime(hours: number): void
+  /** local time at the camera, hours: sundial time ('true', default) or the mission clock ('mean') */
+  setLocalTime(hours: number, clock?: 'true' | 'mean'): void
   /** solar longitude Ls, degrees */
   setSeason(ls: number): void
   timeNow(): void
@@ -286,6 +290,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
   }
 
   const overlays: PlaceOverlay[] = []
+  const moonOrbit = new MoonOrbit(widget, moons, (on) => controls.setSuspended(on))
   const drive = new RoverDrive(widget, {
     sampleElevation,
     suspendCamera: (on) => controls.setSuspended(on),
@@ -294,8 +299,12 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
 
   return {
     widget,
-    flyTo: (p) => camera.flyTo({ ...view(p), duration: 3 }),
+    flyTo: (p) => {
+      moonOrbit.stop()
+      camera.flyTo({ ...view(p), duration: 3 })
+    },
     async flyToPlace(p, opts) {
+      moonOrbit.stop()
       const ground = (await sampleElevation(p.lat, p.lon)) ?? 0
       const target = Cartesian3.fromDegrees(p.lon, p.lat, ground * scene.verticalExaggeration, ellipsoid)
       const km = p.cat ? extentKm(p as MarsPlace) : (p.km ?? 20)
@@ -343,6 +352,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     },
     northUp: () => controls.northUp(),
     setCamera(t) {
+      moonOrbit.stop()
       camera.cancelFlight()
       const c = camera.positionCartographic
       const lat = t.lat !== undefined ? CesiumMath.toRadians(CesiumMath.clamp(t.lat, -90, 90)) : c.latitude
@@ -378,10 +388,20 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     },
     setLighting: (mode) => daylight.setMode(mode),
     setShadows: (on) => daylight.setShadows(on),
-    setMoons: (on) => moons.setShow(on),
+    setMoons: (on) => {
+      if (!on) moonOrbit.stop()
+      moons.setShow(on)
+    },
+    orbitMoon(name) {
+      if (!name) return moonOrbit.stop()
+      drive.stop()
+      moons.setShow(true)
+      moonOrbit.start(name)
+    },
+    onMoonOrbit: (cb) => moonOrbit.onChange(cb),
     setTimePlaying: (on) => daylight.setPlaying(on),
     setTimeRate: (r) => daylight.setRate(r),
-    setLocalTime: (h) => daylight.setLocalTime(h),
+    setLocalTime: (h, clock) => daylight.setLocalTime(h, clock),
     setSeason: (ls) => daylight.setSeason(ls),
     timeNow: () => daylight.now(),
     onDaylight: (cb) => daylight.onChange(cb),
@@ -401,6 +421,7 @@ export function createMarsScene(container: HTMLElement, initialView: Place, colo
     destroy() {
       drive.destroy()
       for (const o of overlays) o.destroy()
+      moonOrbit.destroy()
       moons.destroy()
       daylight.destroy()
       controls.destroy()

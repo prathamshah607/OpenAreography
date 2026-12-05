@@ -36,6 +36,10 @@ npm run lint
   `DemTerrainProvider.ts` emits quantized meshes with normals so the terrain is shaded by slope.
 - `src/mars/marsMoonsOrbit.ts`, `MarsMoons.ts`: Phobos and Deimos from JPL mean elements (MAR099), true-size
   tidally locked bodies lit by the Sun, shown as phase-dimmed points when smaller than a pixel, dark in Mars's shadow.
+  Their surfaces are the greyscale maps in `public/moons/`, tinted one colour; `scripts/moon_textures.py` builds them
+  from `scripts/source/mar1kuu2.tif` (Phobos) and `mar2kuu2.tif` (Deimos), kept out of git.
+- `src/mars/MoonOrbit.ts`: the Phobos / Deimos viewpoints: the camera circles a moon in its own frame (Mars stays
+  put behind it), drag to turn, wheel to zoom, Esc to leave.
 - `src/components/`: React wrapper and HUD. `PlaceCard.tsx` is the encyclopedia panel (Overview, Article, Gallery, Links).
 - `src/places/wiki.ts`: on-demand data for a selected place, fetched in the browser (anonymous CORS, memoised per session):
   the full English Wikipedia article (sanitised, restyled; links to mapped places open in-app), Wikidata identifiers
@@ -58,20 +62,20 @@ Only `@cesium/engine` and `@cesium/core` are used, through named imports. There 
 Both are committed, so building the site needs neither script. They need Python 3.10+ and NumPy.
 
 - `scripts/fetch_places.py` rebuilds `public/places/places.json` from Wikidata, Wikipedia and Commons. Raw API
-  responses are cached in `scripts/.cache/` (ignored by git); delete it to refresh.
+  responses are cached in `scripts/.cache/` (ignored by git); delete it to refresh. The
+  [Refresh gazetteer](.github/workflows/refresh-places.yml) workflow reruns it on the 1st of every month (or on
+  demand from the Actions tab) and commits the result to `master` if the data changed.
 - `scripts/stl_to_glb.py` rebuilds `public/models/curiosity.glb`. Download the
   [source STL](https://commons.wikimedia.org/wiki/File%3ACuriosity%20Rover.stl) into `scripts/source/` first.
 
 ## Deployment
 
-`.github/workflows/deploy.yml` lints and builds every push and pull request. Pushes to `master` are then deployed
-to Cloudflare Pages with Wrangler (Direct Upload). It needs, in the repository settings:
+The site is hosted on Cloudflare Pages through its Git integration: every push to `master` is built and published
+by Cloudflare. The Pages project uses build command `npm run build`, output directory `dist`, and production
+branch `master`. `public/_headers` sets cache lifetimes there.
 
-- secret `CLOUDFLARE_API_TOKEN`: an API token with the *Cloudflare Pages: Edit* permission
-- secret `CLOUDFLARE_ACCOUNT_ID`
-- optional variable `CLOUDFLARE_PAGES_PROJECT`: the Pages project name, if not `openareography`
-
-`public/_headers` sets cache lifetimes for Cloudflare Pages. Any other static host works too: serve `dist/`.
+`.github/workflows/ci.yml` separately lints and builds every push and pull request, so a broken change shows up
+on GitHub. Any other static host works too: serve `dist/`.
 
 ## Licence
 

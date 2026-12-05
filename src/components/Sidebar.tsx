@@ -164,6 +164,11 @@ export function Sidebar({
                 {p.name}
               </button>
             ))}
+            {(['Phobos', 'Deimos'] as const).map((m) => (
+              <button key={m} disabled={!scene} onClick={() => scene?.orbitMoon(m)} title={`Circle ${m}`}>
+                {m}
+              </button>
+            ))}
           </div>
         </Section>
 

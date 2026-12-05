@@ -108,6 +108,15 @@ export function sunSemiDiameter(sun: MarsSun) {
   return 0.2666 / sun.distanceAU
 }
 
+/**
+ * Local mean solar time (LMST), hours 0…24, at an east longitude: the evenly
+ * ticking clock Mars missions keep. Sundial time (LTST) runs up to ~50 min
+ * ahead of or behind it over a Mars year (the equation of time).
+ */
+export function localMeanTime(sun: MarsSun, lonEast: number) {
+  return mod(sun.mtc + lonEast / 15, 24)
+}
+
 /** Local true solar time (sundial time), hours 0…24, at an east longitude. */
 export function localSolarTime(sun: MarsSun, lonEast: number) {
   return mod(sun.mtc + lonEast / 15 + sun.eot / 15, 24)

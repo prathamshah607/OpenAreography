@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Discover } from './components/Discover'
 import { DriveHud } from './components/DriveHud'
+import { MoonOrbitHud } from './components/MoonOrbitHud'
 import { HoverCard } from './components/HoverCard'
 import { MarsGlobe } from './components/MarsGlobe'
 import { NavCluster } from './components/NavCluster'
@@ -8,7 +9,7 @@ import { PlaceCard } from './components/PlaceCard'
 import { SearchPalette } from './components/SearchPalette'
 import { Sidebar } from './components/Sidebar'
 import { StatusBar } from './components/StatusBar'
-import type { MarsScene } from './mars/createMarsScene'
+import type { MarsScene, MoonName } from './mars/createMarsScene'
 import type { PlaceOverlay } from './mars/PlaceOverlay'
 import { useStored } from './components/hooks'
 import { IconSearch } from './components/Icons'
@@ -31,16 +32,19 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [touring, setTouring] = useState(false)
   const [driving, setDriving] = useState(false)
+  const [orbiting, setOrbiting] = useState<MoonName | null>(null)
   const [labels, setLabels] = useState<LabelSettings>({ on: true, density: 0.55, cats: new Set(CATEGORY_ORDER) })
   const overlay = useRef<PlaceOverlay | null>(null)
   const globeEl = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => scene?.drive.onChange((s) => setDriving(s.active)), [scene])
+  useEffect(() => scene?.onMoonOrbit(setOrbiting), [scene])
   const setDrive = useCallback(
     (on: boolean) => {
       if (!scene) return
       if (on) {
         setTouring(false)
+        scene.orbitMoon(null)
         void scene.drive.start()
       } else scene.drive.stop()
     },
@@ -141,6 +145,7 @@ export default function App() {
       } else if (e.key === 'Escape') {
         if (paletteOpen) setPaletteOpen(false)
         else if (scene?.drive.isActive) scene.drive.stop()
+        else if (orbiting) scene?.orbitMoon(null)
         else if (selected) go(null, { fly: false })
         setTouring(false)
       } else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -150,7 +155,7 @@ export default function App() {
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [paletteOpen, selected, go, scene])
+  }, [paletteOpen, selected, go, scene, orbiting])
 
   const setGlobeEl = useCallback((el: HTMLDivElement | null) => {
     globeEl.current = el
@@ -199,6 +204,7 @@ export default function App() {
         onDrive={setDrive}
       />
       {driving && scene && <DriveHud scene={scene} onExit={() => setDrive(false)} />}
+      {orbiting && scene && <MoonOrbitHud scene={scene} moon={orbiting} />}
       <NavCluster scene={scene} shifted={!!selected} />
       <StatusBar scene={scene} gaz={gaz} />
       {paletteOpen && index && (

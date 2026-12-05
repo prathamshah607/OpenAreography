@@ -1,6 +1,6 @@
 import { Cartesian3, ClockStep, Color, JulianDate, Math as CesiumMath } from '@cesium/core'
 import { DirectionalLight, DynamicAtmosphereLightingType, ShadowMode, type CesiumWidget } from '@cesium/engine'
-import { localSolarTime, marsSun, season, SOL_SECONDS, solarElevation, sunriseSunset, type MarsSun } from './marsSun'
+import { localMeanTime, localSolarTime, marsSun, season, SOL_SECONDS, solarElevation, sunriseSunset, type MarsSun } from './marsSun'
 
 /**
  * sun: the real Sun for the clock's date, from the Mars24 algorithm, with day
@@ -25,9 +25,13 @@ export interface DaylightState {
   season: string
   /** at the camera: local true solar time (hours), Sun elevation (degrees) */
   ltst: number
+  /** at the camera: local mean solar time (the mission clock), hours */
+  lmst: number
   elevation: number
   /** local true solar time of sunrise and sunset at the camera's latitude */
   day: { rise: number; set: number } | { polar: 'day' | 'night' }
+  /** the same sunrise and sunset in local mean solar time */
+  dayMean: { rise: number; set: number } | { polar: 'day' | 'night' }
   subLat: number
   subLon: number
 }
@@ -182,19 +186,22 @@ export class MarsDaylight {
     this.changed()
   }
 
-  /** Move the clock within the current sol to this local true solar time (hours) at the camera. */
-  setLocalTime(hours: number) {
+  /**
+   * Move the clock within the current sol to this local time (hours) at the
+   * camera: sundial time ('true', LTST) or the mission clock ('mean', LMST).
+   */
+  setLocalTime(hours: number, clock: 'true' | 'mean' = 'true') {
     const lon = this.cameraLonLat()[0]
-    const clock = this.widget.clock
-    const t = JulianDate.clone(clock.currentTime)
-    // Solar time runs almost evenly with mean time; two passes absorb the
+    const t = JulianDate.clone(this.widget.clock.currentTime)
+    const timeAt = clock === 'mean' ? localMeanTime : localSolarTime
+    // Both run almost evenly with the clock; a second pass absorbs the
     // equation of time's drift across the step.
     for (let i = 0; i < 2; i++) {
-      const now = localSolarTime(this.sunAt(t), lon)
+      const now = timeAt(this.sunAt(t), lon)
       const dh = ((((hours - now) % 24) + 36) % 24) - 12 // nearest way round, −12…12 h
       JulianDate.addSeconds(t, (dh / 24) * SOL_SECONDS, t)
     }
-    clock.currentTime = t
+    this.widget.clock.currentTime = t
     this.changed()
   }
 
@@ -283,6 +290,7 @@ export class MarsDaylight {
   state(): DaylightState {
     const s = this.sun
     const [lon, lat] = this.cameraLonLat()
+    const day = sunriseSunset(s, lat)
     const clock = this.widget.clock
     return {
       mode: this.mode,
@@ -296,7 +304,9 @@ export class MarsDaylight {
       season: season(s.ls, lat),
       ltst: localSolarTime(s, lon),
       elevation: solarElevation(s, lat, lon),
-      day: sunriseSunset(s, lat),
+      lmst: localMeanTime(s, lon),
+      day,
+      dayMean: 'rise' in day ? { rise: day.rise - s.eot / 15, set: day.set - s.eot / 15 } : day,
       subLat: s.subLat,
       subLon: s.subLon,
     }

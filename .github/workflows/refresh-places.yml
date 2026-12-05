@@ -1,0 +1,67 @@
+name: Refresh gazetteer
+
+# Rebuilds public/places/places.json from Wikidata (SPARQL), Wikipedia and Commons
+# once a month and commits it to master when the data has actually changed.
+# The push to master is picked up by Cloudflare Pages' Git integration, which redeploys.
+
+on:
+  schedule:
+    - cron: "17 4 1 * *" # 04:17 UTC on the 1st of each month (off the hour: less WDQS load)
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Keep the current gazetteer for comparison
+        run: cp public/places/places.json "$RUNNER_TEMP/places.old.json"
+
+      # A fresh runner has no scripts/.cache, so every request goes to the live APIs.
+      - name: Fetch from Wikidata, Wikipedia and Commons
+        run: python3 -I scripts/fetch_places.py
+
+      - name: Check the new gazetteer and decide whether to commit
+        id: check
+        run: |
+          python3 -I - "$RUNNER_TEMP/places.old.json" public/places/places.json <<'EOF'
+          import json, os, sys
+          old = json.load(open(sys.argv[1]))
+          new = json.load(open(sys.argv[2]))
+          n_old, n_new = len(old["places"]), len(new["places"])
+          print(f"places: {n_old} -> {n_new}")
+          # A partial or timed-out SPARQL result shows up as a big drop: refuse to ship it.
+          if n_new < 1000 or n_new < 0.9 * n_old:
+              sys.exit(f"::error::new gazetteer has {n_new} places (was {n_old}); not committing")
+          # The 'generated' date changes on every run; only commit if the data itself changed.
+          changed = old["places"] != new["places"] or old.get("source") != new.get("source")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"changed={'true' if changed else 'false'}\n")
+              f.write(f"summary=places: {n_old} -> {n_new}\n")
+          EOF
+
+      - name: Commit and push
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/places/places.json
+          git commit -m "Refresh gazetteer from Wikidata" -m "${{ steps.check.outputs.summary }}"
+          git push
+
+      - name: Nothing to do
+        if: steps.check.outputs.changed != 'true'
+        run: echo "Gazetteer data unchanged; no commit."

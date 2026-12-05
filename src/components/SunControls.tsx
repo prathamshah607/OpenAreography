@@ -33,22 +33,51 @@ export function SunControls({
   onMoons: (on: boolean) => void
 }) {
   const on = sun.mode === 'sun'
-  const day =
-    'polar' in sun.day ? (sun.day.polar === 'day' ? 'Polar day: no sunset' : 'Polar night: no sunrise') : `Rise ${hhmm(sun.day.rise)} · Set ${hhmm(sun.day.set)}`
   const el = sun.elevation
   const where = el > 0.5 ? `${el.toFixed(1)}° up` : el > -0.5 ? 'on the horizon' : el > -16 ? `${(-el).toFixed(1)}° down · twilight` : `${(-el).toFixed(0)}° down · night`
 
   return (
     <div className={on ? '' : 'disabled'}>
       <div className="sun-readout">
-        <div>
+        <div title="Local mean solar time: the evenly ticking clock Mars missions keep">
+          <b className="num">{hhmm(sun.lmst)}</b>
+          <span>mission clock · LMST</span>
+        </div>
+        <div title="Local true solar time: sundial time, 12:00 when the Sun is highest. Runs up to ~50 min off the mission clock over a Mars year.">
           <b className="num">{hhmm(sun.ltst)}</b>
-          <span>local solar time</span>
+          <span>sundial · LTST</span>
         </div>
-        <div>
-          <b className="num">{where}</b>
-          <span>Sun here · {day}</span>
-        </div>
+      </div>
+
+      <div className="sun-day">
+        <span className="sun-where">Sun {where}</span>
+        {'polar' in sun.day ? (
+          <span className="sun-polar">{sun.day.polar === 'day' ? 'Polar day: no sunset' : 'Polar night: no sunrise'}</span>
+        ) : (
+          'rise' in sun.dayMean && (
+            <table>
+              <thead>
+                <tr>
+                  <th />
+                  <th>LMST</th>
+                  <th>LTST</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>Sunrise</th>
+                  <td className="num">{hhmm(sun.dayMean.rise)}</td>
+                  <td className="num">{hhmm(sun.day.rise)}</td>
+                </tr>
+                <tr>
+                  <th>Sunset</th>
+                  <td className="num">{hhmm(sun.dayMean.set)}</td>
+                  <td className="num">{hhmm(sun.day.set)}</td>
+                </tr>
+              </tbody>
+            </table>
+          )
+        )}
       </div>
 
       <label className="slider">
@@ -58,12 +87,12 @@ export function SunControls({
           min={0}
           max={24}
           step={1 / 60}
-          value={sun.ltst}
-          style={fill(sun.ltst, 0, 24)}
-          onChange={(e) => scene.setLocalTime(+e.target.value)}
-          title="Local true solar time at the camera"
+          value={sun.lmst}
+          style={fill(sun.lmst, 0, 24)}
+          onChange={(e) => scene.setLocalTime(+e.target.value, 'mean')}
+          title="Mission clock (local mean solar time) at the camera"
         />
-        <span className="num val">{hhmm(sun.ltst)}</span>
+        <span className="num val">{hhmm(sun.lmst)}</span>
       </label>
       <label className="slider">
         <span>Season</span>

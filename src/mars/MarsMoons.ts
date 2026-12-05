@@ -1,6 +1,7 @@
 import {
   Cartesian3,
   Color,
+  Math as CesiumMath,
   DistanceDisplayCondition,
   EllipsoidGeometry,
   GeometryInstance,
@@ -45,7 +46,7 @@ export class MarsMoons {
             }),
           }),
           appearance: new MaterialAppearance({
-            material: Material.fromType('Image', { image: regolith(m.name), repeat: { x: 1, y: 1 } }),
+            material: Material.fromType('Image', { image: MAPS[m.name], repeat: { x: 1, y: 1 }, color: TINT }),
             closed: true,
             fragmentShaderSource: AIRLESS_FS,
           }),
@@ -63,6 +64,26 @@ export class MarsMoons {
       this.bodies.push({ m, prim, point })
     }
     this.off = scene.preUpdate.addEventListener((_s, time) => this.update(time))
+  }
+
+  get shown() {
+    return this.show
+  }
+
+  /** The moon's body frame this frame (x toward Mars, z along its orbit pole, origin at its centre). */
+  frameOf(name: MoonElements['name'], result: Matrix4) {
+    const b = this.bodies.find((x) => x.m.name === name)
+    return b ? Matrix4.clone(b.prim.modelMatrix, result) : undefined
+  }
+
+  /** Longest radius, m. */
+  radiusOf(name: MoonElements['name']) {
+    return MOONS.find((m) => m.name === name)!.radii[0]
+  }
+
+  /** Unit vector toward the Sun, Mars-fixed. */
+  sunDirection() {
+    return this.sky().toSun
   }
 
   setShow(on: boolean) {
@@ -104,6 +125,12 @@ export class MarsMoons {
       const offAxis = Cartesian3.magnitude(Cartesian3.subtract(pos, Cartesian3.multiplyByScalar(toSun, along, tmp2), tmp2))
       const eclipsed = along < 0 && offAxis < MARS_RADIUS
       const alpha = eclipsed ? 0.06 : Math.min(1, 0.15 + 0.85 * lit) * (dark ? 1 : 0.35)
+      // Behind Mars? Tested here, not left to the depth buffer: with the 1 cm
+      // near plane the rover views need, a dot thousands of km off cannot be
+      // depth-sorted against the ground reliably, and showed through the planet.
+      const hidden = behindMars(cam, pos)
+      point.show = prim.show = !hidden
+
       // on the near face, so the body itself does not hide the dot
       point.position = Cartesian3.add(pos, Cartesian3.multiplyByScalar(toCam, m.radii[0] * 1.5, tmp), dotPos)
       point.color = Color.fromBytes(236, 226, 212, Math.round(alpha * 255), point.color)
@@ -118,6 +145,20 @@ export class MarsMoons {
     scene.primitives.remove(this.points)
   }
 }
+
+/**
+ * Surface maps (public/moons, from scripts/moon_textures.py): greyscale,
+ * longitude 0 (the point facing Mars) at the left edge, east to the right,
+ * north up, which is how EllipsoidGeometry lays out texture coordinates. The
+ * body frame puts longitude 0 toward Mars and the pole along the orbit
+ * normal, so the maps land in the IAU positions (Stickney at ~49°W).
+ */
+const MAPS: Record<MoonElements['name'], string> = {
+  Phobos: `${import.meta.env.BASE_URL}moons/phobos.jpg`,
+  Deimos: `${import.meta.env.BASE_URL}moons/deimos.jpg`,
+}
+/** Both moons are dark, faintly reddish grey; one tint turns the greyscale maps that colour. */
+const TINT = Color.fromCssColorString('#a8968a')
 
 /**
  * Lit only by the Sun, as an airless body is: Lambert, a black night side,
@@ -149,48 +190,24 @@ const ay = new Cartesian3()
 const az = new Cartesian3()
 const tmp = new Cartesian3()
 const tmp2 = new Cartesian3()
+const closest = new Cartesian3()
+
+/**
+ * Whether the line of sight from the camera to a point crosses Mars. Mars is
+ * taken as a sphere just under the camera's own level (or the polar radius,
+ * if lower), so from the surface anything below the local horizon is hidden
+ * too, even standing in a crater below datum. Hills and crater rims are
+ * left to the depth test, which is fine at those distances.
+ */
+function behindMars(cam: Cartesian3, target: Cartesian3) {
+  const r = Math.min(Cartesian3.magnitude(cam) - 30, MARS_POLAR_RADIUS)
+  const v = Cartesian3.subtract(target, cam, closest)
+  // nearest point to Mars's centre along the segment camera → target
+  const t = CesiumMath.clamp(-Cartesian3.dot(cam, v) / Cartesian3.dot(v, v), 0, 1)
+  Cartesian3.add(cam, Cartesian3.multiplyByScalar(v, t, closest), closest)
+  return Cartesian3.magnitude(closest) < r
+}
 const dotPos = new Cartesian3()
 /** mean radius; the shadow is near enough a cylinder at the moons' distances */
 const MARS_RADIUS = 3_389_500
-
-/**
- * A stand-in surface: dark carbonaceous grey-brown (albedo ~0.07, among the
- * darkest bodies in the Solar System), pocked with craters; Phobos gets its
- * 9 km Stickney crater. Not a map of the real surface.
- */
-function regolith(name: string) {
-  const w = 512,
-    h = 256
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  const g = c.getContext('2d')!
-  g.fillStyle = '#6b6058'
-  g.fillRect(0, 0, w, h)
-  let seed = name === 'Phobos' ? 7 : 13
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-  // soft mottling, then craters: many small, few large, low contrast
-  for (let i = 0; i < 900; i++) {
-    g.fillStyle = `rgba(${rnd() < 0.5 ? '40,34,30' : '140,128,116'},${0.04 + rnd() * 0.05})`
-    g.beginPath()
-    g.arc(rnd() * w, h * 0.18 + rnd() * h * 0.64, 2 + rnd() * 14, 0, Math.PI * 2)
-    g.fill()
-  }
-  const crater = (x: number, y: number, r: number) => {
-    const grd = g.createRadialGradient(x - r * 0.2, y - r * 0.2, 0, x, y, r)
-    grd.addColorStop(0, 'rgba(45,38,33,0.32)')
-    grd.addColorStop(0.7, 'rgba(60,52,46,0.18)')
-    grd.addColorStop(0.9, 'rgba(150,138,126,0.25)')
-    grd.addColorStop(1, 'rgba(150,138,126,0)')
-    g.fillStyle = grd
-    g.beginPath()
-    g.arc(x, y, r, 0, Math.PI * 2)
-    g.fill()
-  }
-  for (let i = 0; i < (name === 'Phobos' ? 420 : 160); i++) {
-    const r = 1.5 + Math.pow(rnd(), 5) * (name === 'Phobos' ? 16 : 8)
-    crater(rnd() * w, h * 0.2 + rnd() * h * 0.6, r) // clear of the poles, where the texture pinches
-  }
-  if (name === 'Phobos') crater(w * 0.36, h * 0.5, 30) // a Stickney-sized crater (9 km); not placed to match the real one
-  return c.toDataURL()
-}
+const MARS_POLAR_RADIUS = 3_376_200
