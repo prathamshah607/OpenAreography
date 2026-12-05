@@ -1,0 +1,23 @@
+# Cloudflare Pages response headers.
+
+# Vite's hashed bundles never change under the same name.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Cesium runtime files: versioned with the package, refreshed on deploy.
+/cesium/*
+  Cache-Control: public, max-age=604800
+
+/models/*
+  Cache-Control: public, max-age=86400
+
+/places/*
+  Cache-Control: public, max-age=3600
+
+# The service worker must be revalidated so tile-cache updates reach users.
+/tile-cache-sw.js
+  Cache-Control: no-cache
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

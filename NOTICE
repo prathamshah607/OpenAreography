@@ -1,0 +1,28 @@
+OpenAreography
+Copyright 2026 Pratham Shah
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository and the built site also include the following third-party
+material, which remains under its own licence:
+
+* Curiosity rover model (public/models/curiosity.glb)
+  Derived from "Curiosity Rover.stl" by Fac-tory-o, own work, via Wikimedia
+  Commons: https://commons.wikimedia.org/wiki/File%3ACuriosity%20Rover.stl
+  Licensed CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+  The converted model is a derivative and is released under CC BY-SA 4.0.
+
+* Gazetteer (public/places/places.json)
+  Place data from Wikidata (CC0 1.0). Article excerpts from English Wikipedia,
+  licensed CC BY-SA 4.0; each excerpt comes from the Wikipedia article named
+  in its "wiki" field, whose page history lists its authors.
+
+* Manrope typeface (src/assets/fonts/Manrope.woff2)
+  Copyright 2018 The Manrope Project Authors. SIL Open Font License 1.1;
+  see src/assets/fonts/Manrope-OFL.txt.
+
+* CesiumJS (@cesium/engine, bundled into the build)
+  Copyright 2011-2026 Cesium GS, Inc. and Contributors. Apache License 2.0.
+
+Map tiles, Wikipedia articles and Wikimedia Commons images are fetched at
+runtime from their public servers and are not redistributed here.
