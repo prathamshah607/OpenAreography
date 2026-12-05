@@ -379,6 +379,16 @@ aside.sidebar {
   font-weight: 500;
   color: var(--text-3);
 }
+.brand-sub a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+}
+.brand-sub a:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
 .logo {
   flex: none;
 }

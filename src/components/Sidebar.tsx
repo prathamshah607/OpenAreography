@@ -8,9 +8,12 @@ import { useCamera, useDaylight, useStored } from './hooks'
 import { IconChevron, IconSearch } from './Icons'
 import { SunControls } from './SunControls'
 import type { LightingMode } from '../mars/createMarsScene'
+import { PERF, PERF_SETTING, setPerfSetting, type PerfSetting } from '../mars/perf'
 
 /** --p drives the filled part of a range track */
 const fill = (v: number, min: number, max: number) => ({ '--p': `${((v - min) / (max - min)) * 100}%` }) as React.CSSProperties
+
+const TIER_NAME = { high: 'Max', mid: 'Balanced', low: 'Low' } as const
 
 const fmtAlt = (m: number) =>
   m >= 100_000 ? `${Math.round(m / 1000).toLocaleString()} km` : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : m >= 10 ? `${Math.round(m)} m` : m >= 1 ? `${m.toFixed(2)} m` : `${(m * 100).toFixed(1)} cm`
@@ -79,7 +82,12 @@ export function Sidebar({
         <Logo />
         <div>
           <div className="brand-name">OpenAreography</div>
-          <div className="brand-sub">Open-Source Mars Explorer</div>
+          <div className="brand-sub">
+            <a href="https://github.com/prathamshah607/OpenAreography" target="_blank" rel="noreferrer">
+              Open-Source
+            </a>{' '}
+            Mars Explorer
+          </div>
         </div>
         <button className="icon-btn" title="Hide panel" onClick={() => setCollapsed(true)}>
           <IconChevron dir="left" />
@@ -170,6 +178,26 @@ export function Sidebar({
                 {m}
               </button>
             ))}
+          </div>
+        </Section>
+
+        <Section id="perf" title="Performance">
+          <label className="slider">
+            <span>Quality</span>
+            <select value={PERF_SETTING} onChange={(e) => setPerfSetting(e.target.value as PerfSetting)}>
+              <option value="high">Max</option>
+              <option value="mid">Balanced</option>
+              <option value="low">Low</option>
+              <option value="auto">Auto ({PERF_SETTING === 'auto' ? TIER_NAME[PERF.tier] : 'detect device'})</option>
+            </select>
+          </label>
+          <div className="layer-row">
+            <span>
+              Changing this reloads the page
+              <small>
+                {PERF.workers} worker{PERF.workers === 1 ? '' : 's'} · {PERF.msaa > 1 ? `${PERF.msaa}× MSAA` : 'no MSAA'} · {PERF.shadowMapSize} px shadows
+              </small>
+            </span>
           </div>
         </Section>
 

@@ -8,8 +8,10 @@
  * left after that. Cesium's terrain workers (mesh build, upsample, picking)
  * are counted as one, since they mostly run in short bursts.
  *
- * Override with ?perf=low|mid|high in the URL (sticky: saved in localStorage
- * as mx.perf; ?perf=auto clears it).
+ * Chosen in the sidebar's Performance section (or ?perf=low|mid|high|auto in
+ * the URL), saved in localStorage as mx.perf. Nothing saved means max (high);
+ * 'auto' sizes from the device. Most of the profile is fixed at startup, so a
+ * change applies by reloading the page.
  */
 export type PerfTier = 'low' | 'mid' | 'high'
 
@@ -42,8 +44,6 @@ export interface PerfProfile {
   /** ms per frame for our own main-thread loading work (mainBudget.ts) */
   mainSliceMoving: number
   mainSliceIdle: number
-  /** lowest render-resolution scale the frame governor may drop to while moving */
-  minResolution: number
   shadowMapSize: number
   softShadows: boolean
 }
@@ -60,21 +60,39 @@ function detectTier(cores: number): PerfTier {
   return mobile ? 'mid' : 'high'
 }
 
-function override(): PerfTier | undefined {
+export type PerfSetting = PerfTier | 'auto'
+const isSetting = (s: string | null): s is PerfSetting => s === 'low' || s === 'mid' || s === 'high' || s === 'auto'
+
+function readSetting(): PerfSetting {
   try {
     const q = new URLSearchParams(location.search).get('perf')
-    if (q === 'auto') localStorage.removeItem('mx.perf')
-    else if (q === 'low' || q === 'mid' || q === 'high') localStorage.setItem('mx.perf', q)
+    if (isSetting(q)) localStorage.setItem('mx.perf', q)
     const s = localStorage.getItem('mx.perf')
-    return s === 'low' || s === 'mid' || s === 'high' ? s : undefined
+    return isSetting(s) ? s : 'high'
   } catch {
-    return undefined
+    return 'high'
   }
+}
+
+/** the saved choice this page started with */
+export const PERF_SETTING: PerfSetting = readSetting()
+
+/** save a new choice and reload so every module re-sizes itself from it */
+export function setPerfSetting(s: PerfSetting) {
+  if (s === PERF_SETTING) return
+  try {
+    localStorage.setItem('mx.perf', s)
+  } catch {
+    return
+  }
+  const url = new URL(location.href)
+  url.searchParams.delete('perf')
+  location.replace(url.toString())
 }
 
 function build(): PerfProfile {
   const cores = Math.max(1, navigator.hardwareConcurrency || 2)
-  const tier = override() ?? detectTier(cores)
+  const tier = PERF_SETTING === 'auto' ? detectTier(cores) : PERF_SETTING
   const workers = Math.max(1, Math.min(4, cores - 2))
   const MB = 2 ** 20
   switch (tier) {
@@ -85,7 +103,7 @@ function build(): PerfProfile {
         perFragmentAtmosphere: false, requests: 12, requestsPerServer: 6,
         coarseCache: 80, workerCacheBytes: 16 * MB,
         loadSliceMoving: 1.5, loadSliceIdle: 8, mainSliceMoving: 2, mainSliceIdle: 8,
-        minResolution: 0.5, shadowMapSize: 1024, softShadows: false,
+        shadowMapSize: 1024, softShadows: false,
       }
     case 'mid':
       return {
@@ -94,7 +112,7 @@ function build(): PerfProfile {
         perFragmentAtmosphere: true, requests: 30, requestsPerServer: 12,
         coarseCache: 160, workerCacheBytes: 24 * MB,
         loadSliceMoving: 2.5, loadSliceIdle: 10, mainSliceMoving: 3, mainSliceIdle: 10,
-        minResolution: 0.6, shadowMapSize: 2048, softShadows: true,
+        shadowMapSize: 2048, softShadows: true,
       }
     default:
       return {
@@ -103,7 +121,7 @@ function build(): PerfProfile {
         perFragmentAtmosphere: true, requests: 50, requestsPerServer: 18,
         coarseCache: 300, workerCacheBytes: 40 * MB,
         loadSliceMoving: 4, loadSliceIdle: 12, mainSliceMoving: 4, mainSliceIdle: 12,
-        minResolution: 0.75, shadowMapSize: 2048, softShadows: true,
+        shadowMapSize: 2048, softShadows: true,
       }
   }
 }
