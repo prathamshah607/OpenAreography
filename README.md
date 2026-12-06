@@ -4,10 +4,17 @@ An interactive 3D globe of Mars that runs in the browser. CTX 5 m detail fused i
 terrain, a gazetteer of every named place on Mars from Wikidata with Wikipedia articles and Commons galleries,
 sunlight and moons placed for any date by NASA's Mars24 algorithm, and a Curiosity rover you can drive.
 
+<img width="1920" height="1200" alt="Screenshot from 2026-12-06 13-24-51" src="https://github.com/user-attachments/assets/b0ebf0cb-be00-4c6b-a9a2-defd16177fcb" />
+
+
+
 Built with React, Vite and CesiumJS. No API keys and no backend: tiles come from public, CORS-enabled servers,
 and the site is plain static files.
 
 ## Running it
+
+<img width="1920" height="1200" alt="Screenshot from 2026-12-06 13-22-13" src="https://github.com/user-attachments/assets/241288c3-b559-4620-8214-ef0022f82155" />
+
 
 Needs Node 22.12 or newer (`.nvmrc` pins 22).
 
@@ -20,6 +27,12 @@ npm run lint
 ```
 
 ## Layout
+
+<img width="1920" height="1200" alt="Screenshot from 2026-12-06 13-20-37" src="https://github.com/user-attachments/assets/36b78f0f-4613-4266-b32e-dfdbdcf73766" />
+
+<img width="1920" height="1200" alt="Screenshot from 2026-12-06 13-22-59" src="https://github.com/user-attachments/assets/57a2c5d9-d84d-488e-92fe-a5db87f97e8b" />
+
+
 
 - `src/mars/sources.ts`: the three tile sources (Viking colour 232 m, CTX 5 m, MOLA DEM). Point these at your own servers.
 - `src/mars/FusedImageryProvider.ts`: the globe's single colour layer. Each tile fuses CTX detail into Viking
@@ -50,6 +63,9 @@ npm run lint
   camera and first person from the Mastcam, R rights it, drag to look, Esc parks. Top speed 200 km/h. Picking a
   place while driving teleports the rover there.
 - `src/assets/fonts/`: Manrope (variable, woff2, SIL OFL), the UI's only typeface. Theme tokens are at the top of `src/index.css`.
+
+<img width="1920" height="1200" alt="Screenshot from 2026-12-06 13-25-35" src="https://github.com/user-attachments/assets/34378097-8699-4470-9fc5-2ea0ac72714e" />
+
 
 ## Cesium, minimal
 
