@@ -59,7 +59,8 @@ export class MoonOrbit {
     // Mars is 21° in radius from Phobos and 8° from Deimos, so both keep it
     // in frame. A little above the orbit plane.
     const sun = this.sunAzimuth(name) ?? Math.PI
-    this.az = Math.PI + CesiumMath.clamp(CesiumMath.negativePiToPi(sun - Math.PI), -35 * DEG, 35 * DEG)
+    // this.az is kept relative to the Sun (see pose), so the lighting holds steady as time runs
+    this.az = Math.PI + CesiumMath.clamp(CesiumMath.negativePiToPi(sun - Math.PI), -35 * DEG, 35 * DEG) - sun
     this.el = 12 * DEG
     this.range = START_RANGE[name]
     camera.cancelFlight()
@@ -118,8 +119,12 @@ export class MoonOrbit {
     const M = this.moon && this.moons.frameOf(this.moon, scratchM)
     if (!M) return undefined
     const ce = Math.cos(this.el)
-    scratchLocal.x = this.range * ce * Math.cos(this.az)
-    scratchLocal.y = this.range * ce * Math.sin(this.az)
+    // The moon turns once per orbit (Phobos: 7.6 h), so a camera fixed to it
+    // sees the Sun sweep past, lit and dark, as soon as time moves. Hold the
+    // angle to the Sun instead: the moon turns under a steady light.
+    const az = this.az + (this.sunAzimuth(this.moon!) ?? 0)
+    scratchLocal.x = this.range * ce * Math.cos(az)
+    scratchLocal.y = this.range * ce * Math.sin(az)
     scratchLocal.z = this.range * Math.sin(this.el)
     const pos = Matrix4.multiplyByPoint(M, scratchLocal, new Cartesian3())
     // Look a little past the moon toward Mars (local +x): the moon sits off
