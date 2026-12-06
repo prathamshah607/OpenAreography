@@ -12,7 +12,7 @@ const COMPASS_SENS = 0.008
 /** Movement (px) before a press on the compass counts as a drag rather than a click. */
 const DRAG_SLOP = 3
 
-/** Top-right, in a row: scale bar, compass, zoom, home and the camera panel button. */
+/** Bottom-right above the gallery, in a row: scale bar, compass, zoom, home and the camera panel button. */
 export function NavCluster({ scene }: { scene: MarsScene | null }) {
   const root = useRef<HTMLDivElement>(null)
   useLayoutVars(root)
@@ -115,8 +115,8 @@ function scaleBar(mpp: number) {
 }
 
 /**
- * Publish the sidebar's right edge (--side-right) and the cluster's width (--nav-w)
- * so the search bar can stretch across the gap between them.
+ * Publish the sidebar's right edge (--side-right) 
+ * and the gap above the gallery (--nav-bottom).
  */
 function useLayoutVars(root: React.RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
@@ -135,11 +135,21 @@ function useLayoutVars(root: React.RefObject<HTMLDivElement | null>) {
       }
       // layout box, not the bounding rect: the sidebar slides in with a transform
       body.setProperty('--side-right', `${s ? s.offsetLeft + s.offsetWidth : 0}px`)
-      body.setProperty('--nav-w', `${me.offsetWidth}px`)
+      // sit just above the gallery / hints, whatever height they are
+      const d = app.querySelector<HTMLElement>('.discover')
+      const top = d && d.offsetHeight ? d.getBoundingClientRect().top : 0
+      if (top) {
+        const nb = Math.round(innerHeight - top + 8)
+        body.setProperty('--nav-bottom', `${nb}px`)
+      } else {
+        body.removeProperty('--nav-bottom')
+      }
     }
     ro.observe(me)
+    const disc = app.querySelector('.discover')
+    if (disc) ro.observe(disc)
     const mo = new MutationObserver(measure)
-    mo.observe(app, { childList: true })
+    mo.observe(app, { childList: true, subtree: true })
     addEventListener('resize', measure)
     measure()
     return () => {
@@ -147,7 +157,7 @@ function useLayoutVars(root: React.RefObject<HTMLDivElement | null>) {
       mo.disconnect()
       removeEventListener('resize', measure)
       body.removeProperty('--side-right')
-      body.removeProperty('--nav-w')
+      body.removeProperty('--nav-bottom')
     }
   }, [root])
 }

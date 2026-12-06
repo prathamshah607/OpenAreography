@@ -191,6 +191,7 @@ function sanitise(html: string, title: string, revid: number, resolve: (title: s
       const t = titleOf(wiki[1])
       if (/^File:/i.test(t)) a.dataset.file = t
       else {
+        if (!/^(Special|Talk|Category|Help|Wikipedia|Template|Portal):/i.test(t)) a.dataset.wiki = t
         const id = resolve(t)
         if (id) a.dataset.place = id
       }

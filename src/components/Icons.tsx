@@ -133,3 +133,33 @@ export const IconRover = (p: P) => (
     <circle cx="12.5" cy="12" r="1.4" />
   </Svg>
 )
+export const IconBook = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 2.8h6.2a2 2 0 0 1 2 2v8.4a1.6 1.6 0 0 0-1.6-1.6H3z" />
+    <path d="M3 2.8v8.8M11.2 4.8h1.8v8.4H9.6" />
+  </Svg>
+)
+
+export const IconSun = (p: P) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="2.8" />
+    <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" />
+  </Svg>
+)
+export const IconMoon = (p: P) => (
+  <Svg {...p}>
+    <path d="M13 9.6A5.4 5.4 0 0 1 6.4 3 5.4 5.4 0 1 0 13 9.6Z" />
+  </Svg>
+)
+export const IconPin = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 14.2s4.6-4 4.6-7.6a4.6 4.6 0 0 0-9.2 0c0 3.6 4.6 7.6 4.6 7.6Z" />
+    <circle cx="8" cy="6.5" r="1.6" />
+  </Svg>
+)
+export const IconGear = (p: P) => (
+  <Svg {...p}>
+    <circle cx="8" cy="8" r="2.1" />
+    <path d="M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M3.5 12.5l1.2-1.2M11.3 4.7l1.2-1.2" />
+  </Svg>
+)

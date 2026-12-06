@@ -5,13 +5,23 @@ import { PLACES } from '../mars/places'
 import type { ColourMode } from '../mars/FusedImageryProvider'
 import { CATEGORIES, CATEGORY_ORDER, fmtLat, fmtLon, fmtMetres, type Category, type Gazetteer } from '../places/data'
 import { useCamera, useDaylight, useStored } from './hooks'
-import { IconChevron, IconSearch } from './Icons'
+import { IconChevron, IconGear, IconLayers, IconMoon, IconPin, IconSun } from './Icons'
 import { SunControls } from './SunControls'
-import type { LightingMode } from '../mars/createMarsScene'
+import type { LightingMode, MoonName } from '../mars/createMarsScene'
+import { MOONS } from '../mars/marsMoonsOrbit'
 import { PERF, PERF_SETTING, setPerfSetting, type PerfSetting } from '../mars/perf'
 
 /** --p drives the filled part of a range track */
 const fill = (v: number, min: number, max: number) => ({ '--p': `${((v - min) / (max - min)) * 100}%` }) as React.CSSProperties
+
+type TabId = 'layers' | 'time' | 'moons' | 'views' | 'settings'
+const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
+  { id: 'layers', label: 'Layers', icon: <IconLayers size={16} /> },
+  { id: 'time', label: 'Time', icon: <IconSun size={16} /> },
+  { id: 'moons', label: 'Moons', icon: <IconMoon size={16} /> },
+  { id: 'views', label: 'Views', icon: <IconPin size={16} /> },
+  { id: 'settings', label: 'Settings', icon: <IconGear size={16} /> },
+]
 
 const TIER_NAME = { high: 'Max', mid: 'Balanced', low: 'Low' } as const
 
@@ -23,14 +33,16 @@ export function Sidebar({
   gaz,
   labels,
   onLabels,
-  onSearch,
+  orbiting,
 }: {
   scene: MarsScene | null
   gaz: Gazetteer | null
   labels: LabelSettings
   onLabels: (f: (l: LabelSettings) => LabelSettings) => void
-  onSearch: () => void
+  /** the moon the camera is circling, if any */
+  orbiting: MoonName | null
 }) {
+  const [tab, setTab] = useStored<TabId>('mx.sidebar.tab', 'layers')
   const cam = useCamera(scene)
   const [collapsed, setCollapsed] = useStored('mx.sidebar.collapsed', false)
   const [exag, setExag] = useStored('mx.exag', 1)
@@ -103,7 +115,18 @@ export function Sidebar({
         <Stat label="Pitch" value={cam ? `${cam.pitch.toFixed(1)}°` : '–'} />
       </div>
 
-      <div className="scroll">
+      <nav className="side-tabs" role="tablist">
+        {TABS.map(({ id, label, icon }) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} title={label}>
+            {icon}
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="scroll" role="tabpanel">
+        {tab === 'layers' && (
+          <>
         <Section id="labels" title="Place names" aside={<Switch on={labels.on} onChange={(on) => onLabels((l) => ({ ...l, on }))} />}>
           <div className={labels.on ? '' : 'disabled'}>
             <div className="chips">
@@ -160,27 +183,73 @@ export function Sidebar({
           </label>
         </Section>
 
-        <Section id="sun" title="Sun & time" aside={<Switch on={lighting === 'sun'} onChange={(on) => setLighting(on ? 'sun' : 'flat')} />}>
-          {scene && sun && (
-<SunControls scene={scene} sun={sun} onShadows={setShadows} moons={moons} onMoons={setMoons} />
-          )}
-        </Section>
+          </>
+        )}
 
-        <Section id="views" title="Viewpoints">
-          <div className="viewpoints">
-            {PLACES.map((p) => (
-              <button key={p.name} disabled={!scene} onClick={() => scene?.flyTo(p)}>
-                {p.name}
-              </button>
-            ))}
-            {(['Phobos', 'Deimos'] as const).map((m) => (
-              <button key={m} disabled={!scene} onClick={() => scene?.orbitMoon(m)} title={`Circle ${m}`}>
-                {m}
-              </button>
-            ))}
+        {tab === 'time' && (
+          <div className="tab-body">
+            <div className="tab-head">
+              <span>
+                Sun lighting
+                <small>{lighting === 'sun' ? 'Shading follows the Sun at the camera' : 'Flat, even light'}</small>
+              </span>
+              <Switch on={lighting === 'sun'} onChange={(on) => setLighting(on ? 'sun' : 'flat')} />
+            </div>
+            {scene && sun && <SunControls scene={scene} sun={sun} onShadows={setShadows} />}
           </div>
-        </Section>
+        )}
 
+        {tab === 'moons' && (
+          <div className="tab-body">
+            <div className="tab-head">
+              <span>
+                Show moons
+                <small>Draw Phobos and Deimos in the sky</small>
+              </span>
+              <Switch on={moons} onChange={setMoons} />
+            </div>
+            {MOONS.map((m) => {
+              const here = orbiting === m.name
+              const [x, y, z] = m.radii.map((r) => Math.round((r * 2) / 1000))
+              const h = m.period * 24
+              return (
+                <div key={m.name} className={`moon-card ${here ? 'on' : ''}`}>
+                  <div className="moon-title">
+                    <b>{m.name}</b>
+                    <button className="cam-toggle" disabled={!scene} onClick={() => scene?.orbitMoon(here ? null : m.name)} title={here ? 'Back to Mars (Esc)' : `Circle ${m.name}`}>
+                      {here ? 'Leave orbit' : 'Fly to'}
+                    </button>
+                  </div>
+                  <dl className="moon-facts">
+                    <dt>Size</dt>
+                    <dd className="num">
+                      {x} × {y} × {z} km
+                    </dd>
+                    <dt>Orbit</dt>
+                    <dd className="num">{Math.round(m.a / 1000).toLocaleString()} km from Mars' centre</dd>
+                    <dt>Period</dt>
+                    <dd className="num">{h < 48 ? `${Math.floor(h)} h ${Math.round((h % 1) * 60)} min` : `${m.period.toFixed(2)} sols`}</dd>
+                  </dl>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {tab === 'views' && (
+          <div className="tab-body">
+            <div className="viewpoints">
+              {PLACES.map((p) => (
+                <button key={p.name} disabled={!scene} onClick={() => scene?.flyTo(p)}>
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'settings' && (
+          <>
         <Section id="perf" title="Performance">
           <label className="slider">
             <span>Quality</span>
@@ -240,18 +309,18 @@ export function Sidebar({
             </dt>
             <dd>tour</dd>
             <dt>
+              <kbd>B</kbd>
+            </dt>
+            <dd>library</dd>
+            <dt>
               <kbd>Esc</kbd>
             </dt>
             <dd>close</dd>
           </dl>
         </Section>
+          </>
+        )}
       </div>
-
-      <button className="search-row" onClick={onSearch} disabled={!gaz}>
-        <IconSearch size={14} />
-        <span>Find a crater, volcano, rover…</span>
-        <kbd>/</kbd>
-      </button>
     </aside>
   )
 }

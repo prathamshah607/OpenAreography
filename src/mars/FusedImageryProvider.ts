@@ -127,8 +127,9 @@ export class FusedImageryProvider implements Partial<ImageryProvider> {
   }
 
   requestImage(x: number, y: number, level: number, request?: Request): Promise<ImageBitmap> | undefined {
-    // CTX adds nothing until its pixels are finer than Viking's.
-    const detail = (this.mode === 'fused' || this.mode === 'height') && level > CTX.vikingLevel
+    // CTX joins from the level where its pixels match Viking's (one level earlier than
+    // strictly finer), so detail appears sooner while zooming in.
+    const detail = (this.mode === 'fused' || this.mode === 'height') && level >= CTX.vikingLevel
     const needP = detail || this.mode === 'ctx'
 
     // The main fetch carries Cesium's request: undefined = scheduler full, Cesium asks again.

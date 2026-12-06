@@ -18,19 +18,15 @@ const hhmm = (h: number) => {
 
 const utc = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 
-/** The body of the sidebar's Sun & time section. */
+/** The body of the sidebar's Time tab. */
 export function SunControls({
   scene,
   sun,
   onShadows,
-  moons,
-  onMoons,
 }: {
   scene: MarsScene
   sun: DaylightState
   onShadows: (on: boolean) => void
-  moons: boolean
-  onMoons: (on: boolean) => void
 }) {
   const on = sun.mode === 'sun'
   const el = sun.elevation
@@ -129,10 +125,6 @@ export function SunControls({
       <label className="sun-check">
         <input type="checkbox" checked={sun.shadows} onChange={(e) => onShadows(e.target.checked)} />
         Cast terrain shadows <small>(within 40 km; costs GPU)</small>
-      </label>
-      <label className="sun-check">
-        <input type="checkbox" checked={moons} onChange={(e) => onMoons(e.target.checked)} />
-        Phobos &amp; Deimos
       </label>
 
       <div className="sun-date num">

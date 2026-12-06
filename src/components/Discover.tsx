@@ -27,7 +27,6 @@ export function Discover({
   touring,
   onTour,
   onSelect,
-  shifted,
   driving,
   onDrive,
 }: {
@@ -37,7 +36,6 @@ export function Discover({
   touring: boolean
   onTour: (on: boolean) => void
   onSelect: (p: MarsPlace) => void
-  shifted: boolean
   driving: boolean
   onDrive: (on: boolean) => void
 }) {
@@ -86,9 +84,15 @@ export function Discover({
         side = s
         if (s) ro.observe(s)
       }
-      const top = me.getBoundingClientRect().top
-      const bottom = s ? s.getBoundingClientRect().bottom : -Infinity
-      setWideLeft(bottom + 12 <= top)
+      const sr = s?.getBoundingClientRect()
+      const bar = me.querySelector('.discover-bar')?.getBoundingClientRect()
+      // the cards (not the button bar) decide whether the row can use the full width
+      const cardsTop = (me.querySelector('.discover-strip') ?? me.querySelector('.controls-hint'))?.getBoundingClientRect().top ?? me.getBoundingClientRect().bottom
+      const clear = !sr || sr.bottom + 8 <= cardsTop
+      setWideLeft(clear)
+      // the bar slides right of the sidebar only if the sidebar actually reaches it
+      const indent = clear && sr && bar && sr.bottom + 8 > bar.top ? sr.right + 12 - 12 : 0
+      me.style.setProperty('--bar-indent', `${indent}px`)
     }
     ro.observe(me)
     const mo = new MutationObserver(check)
@@ -113,7 +117,7 @@ export function Discover({
   const showStrip = open && !driving && places.length > 0
 
   return (
-    <div ref={root} className={`discover ${showStrip ? 'open' : ''} ${shifted ? 'shifted' : ''} ${wideLeft ? 'wide-left' : ''}`}>
+    <div ref={root} className={`discover ${showStrip ? 'open' : ''} ${wideLeft ? 'wide-left' : ''}`}>
       <div className="discover-bar">
         <button className="discover-toggle" onClick={() => setOpen(!open)}>
           <IconChevron size={12} dir={open ? 'down' : 'up'} /> Discover

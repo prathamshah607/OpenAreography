@@ -25,33 +25,12 @@ import {
   type Identifiers,
   type RefLink,
 } from '../places/wiki'
+import { useLoad } from './hooks'
+import { ArticleView } from './ArticleView'
 import { IconCheck, IconClose, IconCollapse, IconExpand, IconExternal, IconFly, IconLink } from './Icons'
 import { Lightbox, type LightboxItem } from './Lightbox'
 
 type Tab = 'overview' | 'article' | 'gallery' | 'links'
-
-/**
- * Load something keyed by `key` (null: nothing to load). Results for an old key
- * are ignored, and loading is derived from whether the result matches the key.
- */
-function useLoad<T>(key: string | null, load: () => Promise<T>) {
-  const [s, setS] = useState<{ key: string; data?: T; error?: string } | null>(null)
-  useEffect(() => {
-    if (key === null) return
-    let live = true
-    load().then(
-      (data) => live && setS({ key, data }),
-      (e) => live && setS({ key, error: String(e?.message ?? e) }),
-    )
-    return () => {
-      live = false
-    }
-    // the key names what load() fetches
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  const cur = s && s.key === key ? s : null
-  return { data: cur?.data, error: cur?.error, loading: key !== null && !cur }
-}
 
 export function PlaceCard({
   place: p,
@@ -435,77 +414,6 @@ function Fact({ label, value, hint, wide, href }: { label: string; value: string
       </dd>
       {hint && wide && <dd className="hint">{hint}</dd>}
     </div>
-  )
-}
-
-// ───────── article ─────────
-
-function ArticleView({ a, onPlace, onFile }: { a: Article; onPlace: (id: string) => void; onFile: (title: string) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const html = useMemo(() => ({ __html: a.html }), [a.html])
-
-  const jump = (id: string) => {
-    const el = ref.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
-    if (!el) return
-    const det = el.closest('details')
-    if (det) det.open = true
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  useEffect(() => {
-    const root = ref.current
-    if (!root) return
-    const onClick = (e: MouseEvent) => {
-      const link = (e.target as Element).closest<HTMLAnchorElement>('a')
-      if (!link || !root.contains(link) || e.ctrlKey || e.metaKey || e.shiftKey) return
-      const { anchor, place, file } = link.dataset
-      if (anchor) {
-        e.preventDefault()
-        jump(anchor)
-      } else if (place) {
-        e.preventDefault()
-        onPlace(place)
-      } else if (file) {
-        e.preventDefault()
-        onFile(file)
-      }
-    }
-    root.addEventListener('click', onClick)
-    return () => root.removeEventListener('click', onClick)
-  })
-
-  return (
-    <>
-      {a.sections.length > 1 && (
-        <nav className="contents">
-          {a.sections.map((s) => (
-            <button key={s.id} onClick={() => jump(s.id)}>
-              {s.title}
-            </button>
-          ))}
-        </nav>
-      )}
-      <div className="wiki" ref={ref} dangerouslySetInnerHTML={html} />
-      <footer className="attribution">
-        Text from the Wikipedia article{' '}
-        <a href={a.url} target="_blank" rel="noreferrer">
-          “{a.title}”
-        </a>{' '}
-        (
-        <a href={`https://en.wikipedia.org/w/index.php?oldid=${a.revid}`} target="_blank" rel="noreferrer">
-          revision {a.revid}
-        </a>
-        ,{' '}
-        <a href={`https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(a.title)}&action=history`} target="_blank" rel="noreferrer">
-          authors
-        </a>
-        ), licensed{' '}
-        <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">
-          CC BY-SA 4.0
-        </a>
-        . Links to places on this map open here; others open Wikipedia.
-      </footer>
-    </>
   )
 }
 
