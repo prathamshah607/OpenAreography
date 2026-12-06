@@ -25,6 +25,13 @@ const RESPONSE = 7
 /** How quickly the followed ground height catches up (1/s); smooths DEM steps. */
 const GROUND_FOLLOW = 5
 
+/** Touch is less precise and has no wheel: pinch zoom and flick momentum are boosted. */
+const TOUCH_ZOOM_BOOST = 1.8
+/** Trackpad pinch arrives as tiny ctrl+wheel deltas (px); scale to the size of a wheel notch. */
+const PINCH_WHEEL_GAIN = 6
+/** Safari's gesturechange scale delta → wheel pixels. */
+const GESTURE_WHEEL_GAIN = 400
+
 /** Speed dial: speed = 2^speedExp. −20 is about a millionth. */
 export const SPEED_EXP_MIN = -20
 export const SPEED_EXP_MAX = 6
@@ -86,6 +93,7 @@ export class CameraControls {
   private raf = 0
   private last = 0
   private suspended = false
+  private pointerType: string = 'mouse'
 
   constructor(widget: CesiumWidget) {
     this.widget = widget
@@ -126,6 +134,14 @@ export class CameraControls {
       ScreenSpaceEventType.LEFT_DOUBLE_CLICK,
     )
 
+    // capture phase: run before Cesium's own listeners on the canvas
+    const c = widget.canvas
+    c.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true })
+    c.addEventListener('wheel', this.onWheel, { capture: true, passive: false })
+    c.addEventListener('gesturestart', this.onGesture as EventListener, { passive: false })
+    c.addEventListener('gesturechange', this.onGesture as EventListener, { passive: false })
+    c.addEventListener('gestureend', this.onGesture as EventListener, { passive: false })
+
     addEventListener('keydown', this.onKeyDown)
     addEventListener('keyup', this.onKeyUp)
     addEventListener('blur', this.onBlur)
@@ -134,6 +150,12 @@ export class CameraControls {
   }
 
   destroy() {
+    const c = this.widget.canvas
+    c.removeEventListener('pointerdown', this.onPointerDown, { capture: true })
+    c.removeEventListener('wheel', this.onWheel, { capture: true })
+    c.removeEventListener('gesturestart', this.onGesture as EventListener)
+    c.removeEventListener('gesturechange', this.onGesture as EventListener)
+    c.removeEventListener('gestureend', this.onGesture as EventListener)
     removeEventListener('keydown', this.onKeyDown)
     removeEventListener('keyup', this.onKeyUp)
     removeEventListener('blur', this.onBlur)
@@ -200,11 +222,54 @@ export class CameraControls {
   private applyMouseSettings() {
     const ctl = this.widget.scene.screenSpaceCameraController
     // Cesium's default wheel zoom is 5; scale it with the dial, never to zero
-    ctl.zoomFactor = Math.max(5 * Math.min(this.speed, 1), 1e-6)
+    const touch = this.pointerType === 'touch'
+    ctl.zoomFactor = Math.max(5 * Math.min(this.speed, 1) * (touch ? TOUCH_ZOOM_BOOST : 1), 1e-6)
     const on = this.settings.inertia
-    ctl.inertiaSpin = on ? 0.9 : 0
-    ctl.inertiaTranslate = on ? 0.9 : 0
-    ctl.inertiaZoom = on ? 0.8 : 0
+    ctl.inertiaSpin = on ? (touch ? 0.93 : 0.9) : 0
+    ctl.inertiaTranslate = on ? (touch ? 0.93 : 0.9) : 0
+    ctl.inertiaZoom = on ? (touch ? 0.88 : 0.8) : 0
+  }
+
+  // ───────── device profiles: mouse / trackpad / touch ─────────
+
+  private onPointerDown = (e: PointerEvent) => {
+    const type = e.pointerType === 'touch' || e.pointerType === 'pen' ? 'touch' : 'mouse'
+    if (type === this.pointerType) return
+    this.pointerType = type
+    this.applyMouseSettings()
+  }
+
+  /**
+   * Trackpad pinch (Chrome/Edge/Firefox) arrives as a wheel event with ctrlKey
+   * set, which Cesium files under Ctrl+wheel (nothing) and the browser would
+   * use to zoom the page. Re-send it as a plain wheel zoom at the cursor.
+   */
+  private onWheel = (e: WheelEvent) => {
+    if (!e.isTrusted || !e.ctrlKey) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (this.suspended) return
+    const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+    this.sendWheel(e.clientX, e.clientY, px * PINCH_WHEEL_GAIN)
+  }
+
+  private sendWheel(clientX: number, clientY: number, deltaY: number) {
+    this.widget.canvas.dispatchEvent(
+      new WheelEvent('wheel', { clientX, clientY, deltaY, deltaMode: WheelEvent.DOM_DELTA_PIXEL, bubbles: true, cancelable: true }),
+    )
+  }
+
+  /** Safari (macOS) reports trackpad pinch as gesture events, not ctrl+wheel. */
+  private lastScale = 1
+  private onGesture = (e: Event & { scale: number; clientX: number; clientY: number }) => {
+    e.preventDefault()
+    // iOS also fires these for touch pinches, which Cesium already handles
+    if (this.suspended || this.pointerType === 'touch') return
+    if (e.type === 'gesturechange') {
+      // pinch out (scale up) = zoom in = negative wheel deltaY
+      this.sendWheel(e.clientX, e.clientY, -(e.scale - this.lastScale) * GESTURE_WHEEL_GAIN)
+    }
+    this.lastScale = e.scale
   }
 
   /** Turn to face north, keeping position and tilt; levels the horizon. */
